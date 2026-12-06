@@ -26,7 +26,7 @@ export interface EmbedModel {
 export const KNOWN_MODELS: EmbedModel[] = [
   {
     name: 'nomic-embed-text-v1.5',
-    xenova_id: 'Xenova/nomic-embed-text-v1.5',
+    xenova_id: 'nomic-ai/nomic-embed-text-v1.5',
     size_mb: 270,
     max_tokens: 8192,
     dimensions: 768,
