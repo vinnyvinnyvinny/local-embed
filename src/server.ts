@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { join, dirname } from 'path';
 import { loadConfig, Config } from './config.js';
+import { getHtml } from './ui.js';
 import {
   configureCacheDir,
   embedBatch,
@@ -41,6 +42,12 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
 
   const defaultModel = modelByName(config.defaultModel) ?? DEFAULT_MODEL;
   const server = Fastify({ logger: false });
+
+  // ── GET / (browser test UI) ──────────────────────────────────────────────
+  server.get('/', async (_request, reply) => {
+    reply.type('text/html');
+    return getHtml();
+  });
 
   // ── GET /health ──────────────────────────────────────────────────────────
   server.get('/health', async () => ({
