@@ -61,9 +61,6 @@ export function startDownload(model: EmbedModel): void {
       loadedPipe = p;
       loadedModelName = model.name;
       console.log(`[embedder] ${model.xenova_id} downloaded and loaded`);
-    } else {
-      // Another load beat us — dispose the abandoned pipeline to free WASM memory.
-      (p as { dispose?: () => void }).dispose?.();
     }
   }).catch((err: unknown) => {
     console.error(`[embedder] Download failed for ${model.name}:`, err instanceof Error ? err.message : err);
@@ -131,7 +128,6 @@ export async function embed(
   const prefixed = TASK_PREFIXES[task] + text;
   const output = await p(prefixed, { pooling: 'mean', normalize: false });
   const fullVec = Array.from(output.data as Float32Array) as number[];
-  output.dispose();
   return truncateAndNormalize(fullVec, dimensions);
 }
 
@@ -148,7 +144,6 @@ export async function embedBatch(
   // Always read full model dimensions from the output, then truncate.
   const fullDims = model.dimensions;
   const data = Array.from(output.data as Float32Array) as number[];
-  output.dispose();
 
   const results: number[][] = [];
   for (let i = 0; i < texts.length; i++) {
