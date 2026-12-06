@@ -5,4 +5,6 @@ services:
       - "9877:9877"
     volumes:
       - ~/.local-embed/models:/data/models
+    environment:
+      - HUGGING_FACE_HUB_TOKEN=${HUGGING_FACE_HUB_TOKEN:-}
     restart: unless-stopped

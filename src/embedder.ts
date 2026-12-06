@@ -52,6 +52,8 @@ export function startDownload(model: EmbedModel): void {
     if (dir) env.cacheDir = dir;
     env.allowLocalModels = true;
     env.allowRemoteModels = true;
+    const hfToken = process.env.HUGGING_FACE_HUB_TOKEN ?? process.env.HF_TOKEN;
+    if (hfToken) (env as Record<string, unknown>).auth_token = hfToken;
     console.log(`[embedder] Downloading ${model.xenova_id} …`);
     const p = await pipeline('feature-extraction', model.xenova_id, { cache_dir: dir });
     // Hold it in memory so the first embed after pull doesn't re-load.
@@ -101,6 +103,8 @@ export async function ensureLoaded(model: EmbedModel): Promise<Pipeline> {
       if (_cacheDir) env.cacheDir = _cacheDir;
       env.allowLocalModels = true;
       env.allowRemoteModels = false; // Load from cache only — pull must be done first.
+      const hfToken = process.env.HUGGING_FACE_HUB_TOKEN ?? process.env.HF_TOKEN;
+      if (hfToken) (env as Record<string, unknown>).auth_token = hfToken;
 
       console.log(`[embedder] Loading ${model.xenova_id} …`);
       loadedPipe = await pipeline('feature-extraction', model.xenova_id, { cache_dir: _cacheDir });
