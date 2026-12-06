@@ -1,0 +1,153 @@
+# Local Embedding Service
+
+A containerised HTTP API for generating semantic text embeddings locally using [nomic-embed-text-v1.5](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5). No cloud calls, no per-request costs — runs entirely on your machine.
+
+**Port:** 9877  
+**Model:** nomic-embed-text-v1.5 (768 dimensions, up to 8192 tokens)  
+**Requires:** Docker, a free HuggingFace account
+
+---
+
+## Quick start
+
+### 1. HuggingFace setup (one-time)
+
+The model requires accepting Nomic's license before downloading:
+
+1. Create a free account at [huggingface.co](https://huggingface.co) if you don't have one
+2. Accept the license at [huggingface.co/nomic-ai/nomic-embed-text-v1.5](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5) → "Agree and access repository"
+3. Create a read-only access token at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)
+
+### 2. Configure your token
+
+```bash
+cp .env.example .env
+# Open .env and replace hf_your_token_here with your token
+```
+
+### 3. Start the service
+
+```bash
+docker compose up -d
+docker compose logs -f   # watch for the download (~270MB, ~1 min on first start)
+```
+
+The model caches at `~/.local-embed/models/` — subsequent starts are instant.
+
+### 4. Download the model
+
+Once the service is running, trigger the model download:
+
+```bash
+curl -X POST http://localhost:9877/models/nomic-embed-text-v1.5/pull
+```
+
+Or click **Download** in the browser UI at [http://localhost:9877](http://localhost:9877).
+
+Poll until ready:
+
+```bash
+curl http://localhost:9877/health
+# → { "status": "ok", "model_loaded": true, ... }
+```
+
+### 5. Generate an embedding
+
+```bash
+curl -s -X POST http://localhost:9877/embed \
+  -H 'Content-Type: application/json' \
+  -d '{"text": "The quick brown fox"}' | jq '{dimensions: (.embeddings[0] | length), model}'
+```
+
+---
+
+## Browser UI
+
+A test interface is available at [http://localhost:9877](http://localhost:9877). It lets you:
+
+- Check service and model status
+- Download/delete models
+- Generate embeddings with task and dimension controls
+- Compare two texts with cosine similarity
+
+---
+
+## API overview
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/health` | GET | Service and model status |
+| `/models` | GET | List available models |
+| `/models/:name/pull` | POST | Download a model |
+| `/models/:name` | DELETE | Remove a downloaded model |
+| `/embed` | POST | Embed one or more texts |
+| `/embed/batch` | POST | Batch embedding (alias for `/embed` with `texts` field) |
+
+Full API reference: [API.md](./API.md)
+
+### Key parameters for `/embed`
+
+| Field | Default | Notes |
+|-------|---------|-------|
+| `text` | required | String or array of strings |
+| `task` | `search_document` | Use `search_query` for the query side of a search |
+| `dimensions` | `768` | Supported: 64, 128, 256, 512, 768 |
+
+Embeddings are L2-normalised. Cosine similarity = dot product between two vectors.
+
+---
+
+## Configuration
+
+Copy `.env.example` to `.env` and edit as needed:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `HUGGING_FACE_HUB_TOKEN` | — | **Required for model download** |
+| `PORT` | `9877` | Service port |
+| `EMBED_MODEL` | `nomic-embed-text-v1.5` | Default model |
+| `EMBED_PREWARM` | `false` | Load model at startup |
+| `EMBED_CACHE_DIR` | `/data/models` | Model cache path (inside container) |
+| `EMBED_BATCH_LIMIT` | `512` | Max texts per request |
+
+---
+
+## Stopping and updating
+
+```bash
+# Stop
+docker compose down
+
+# Update (pull latest image, restart)
+docker compose up -d --build
+```
+
+Model files are preserved in `~/.local-embed/models/` across restarts and updates.
+
+---
+
+## From another container
+
+If calling this service from another Docker container on the same host:
+
+```
+http://host.docker.internal:9877
+```
+
+---
+
+## Programmatic use (Node.js)
+
+```bash
+npm install @vinnyvinnyvinny/local-embed
+```
+
+```typescript
+import { EmbeddingService } from '@vinnyvinnyvinny/local-embed';
+
+const svc = new EmbeddingService();
+await svc.load();
+
+const result = await svc.embed(['hello world'], { task: 'search_document' });
+// result.embeddings: number[][]
+```
