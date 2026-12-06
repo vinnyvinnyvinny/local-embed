@@ -1,0 +1,213 @@
+# Local Embedding Service — API Reference
+
+Base URL: `http://localhost:9877`  
+From another Docker container: `http://host.docker.internal:9877`
+
+---
+
+## Workflow
+
+Models must be downloaded before use. On first run:
+
+1. `GET /models` — check what's available and whether it's downloaded
+2. `POST /models/nomic-embed-text-v1.5/pull` — download the model (~270MB)
+3. Poll `GET /health` until `model_loaded: true`
+4. `POST /embed` — generate embeddings
+
+---
+
+## Endpoints
+
+### GET /health
+
+Returns service and model status.
+
+```json
+{
+  "status": "ok",
+  "version": "1.0.0",
+  "model": "nomic-embed-text-v1.5",
+  "model_loaded": true
+}
+```
+
+`model_loaded: false` means the model is downloaded but not yet loaded into memory (loads on first embed request).
+
+---
+
+### GET /models
+
+Lists all available models.
+
+```json
+[
+  {
+    "name": "nomic-embed-text-v1.5",
+    "xenova_id": "Xenova/nomic-embed-text-v1.5",
+    "size_mb": 270,
+    "max_tokens": 8192,
+    "dimensions": 768,
+    "matryoshka_dimensions": [64, 128, 256, 512, 768],
+    "downloaded": true,
+    "is_default": true
+  }
+]
+```
+
+---
+
+### POST /models/:name/pull
+
+Start downloading a model (fire-and-forget — returns immediately).
+
+```
+POST /models/nomic-embed-text-v1.5/pull
+```
+
+Response `202`:
+```json
+{ "status": "accepted", "model": "nomic-embed-text-v1.5" }
+```
+
+Errors:
+- `404` — unknown model name
+- `409` — download already in progress
+
+Poll `GET /models` to check `downloaded: true`.
+
+---
+
+### DELETE /models/:name
+
+Delete a downloaded model from disk.
+
+```
+DELETE /models/nomic-embed-text-v1.5
+```
+
+Response `200`:
+```json
+{ "status": "deleted", "model": "nomic-embed-text-v1.5" }
+```
+
+---
+
+### POST /embed
+
+Generate embeddings for one or more texts.
+
+**Request:**
+```json
+{
+  "text": "The quick brown fox",
+  "task": "search_document",
+  "dimensions": 768,
+  "model": "nomic-embed-text-v1.5"
+}
+```
+
+| Field | Type | Required | Default | Notes |
+|-------|------|----------|---------|-------|
+| `text` | string or string[] | yes | — | Single string or array for batch |
+| `task` | string | no | `search_document` | See task types below |
+| `dimensions` | number | no | `768` | Must be in `[64, 128, 256, 512, 768]` |
+| `model` | string | no | `nomic-embed-text-v1.5` | Currently the only available model |
+
+**Task types:**
+- `search_document` — for passages/documents you want to retrieve (default)
+- `search_query` — for the query you're searching with
+- `classification` — for classification tasks
+- `clustering` — for clustering tasks
+
+Use matching tasks: embed documents with `search_document`, embed queries with `search_query`.
+
+**Response `200`:**
+```json
+{
+  "embeddings": [[0.0231, -0.1452, ...]],
+  "model": "nomic-embed-text-v1.5",
+  "dimensions": 768,
+  "count": 1
+}
+```
+
+`embeddings` is always an array of arrays, even for a single input. Vectors are L2-normalised.
+
+**Batch input:**
+```json
+{ "text": ["first document", "second document", "third document"] }
+```
+
+Default batch limit: 512 texts per request.
+
+**Errors:**
+- `400` — missing/invalid `text`, unknown `model`, unsupported `dimensions`, invalid `task`, batch too large
+- `503` with `model_not_downloaded: true` — model not yet downloaded; call `POST /models/:name/pull` first
+- `500` — model load timeout or inference error
+
+---
+
+### POST /embed/batch
+
+Alias for `POST /embed` with array input, using `texts` (plural) instead of `text`.
+
+```json
+{
+  "texts": ["first", "second", "third"],
+  "task": "search_document",
+  "dimensions": 768
+}
+```
+
+Response shape is identical to `/embed`.
+
+---
+
+## Cosine similarity
+
+Vectors are L2-normalised, so cosine similarity = dot product:
+
+```python
+import numpy as np
+def cosine_similarity(a, b):
+    return float(np.dot(a, b))  # vectors already unit-length
+```
+
+```js
+function cosineSimilarity(a, b) {
+  return a.reduce((sum, v, i) => sum + v * b[i], 0);
+}
+```
+
+---
+
+## Matryoshka dimensions
+
+The model supports truncated embeddings via Matryoshka Representation Learning. Smaller dimensions are faster to store and compare, with a small accuracy trade-off:
+
+| Dimensions | Use case |
+|------------|----------|
+| 768 | Full quality (default) |
+| 512 | Good quality, 33% smaller |
+| 256 | Moderate quality |
+| 128 | Fast/cheap, lower accuracy |
+| 64 | Minimal storage |
+
+Always use the same dimension value when comparing embeddings.
+
+---
+
+## npm / programmatic use
+
+```typescript
+import { EmbeddingService } from '@vinnyvinnyvinny/local-embed';
+
+const svc = new EmbeddingService();
+await svc.load();
+
+const result = await svc.embed(['hello world', 'goodbye world'], {
+  task: 'search_document',
+  dimensions: 768,
+});
+// result.embeddings: number[][]
+```
