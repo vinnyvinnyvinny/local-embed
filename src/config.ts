@@ -1,11 +1,15 @@
 import { cosmiconfig } from 'cosmiconfig';
 import { homedir } from 'os';
 import { join } from 'path';
+import { DEFAULT_MODEL } from './models.js';
 
 export interface Config {
   port: number;
   host: string;
-  cache_dir: string;
+  defaultModel: string;
+  cacheDir: string;
+  prewarm: boolean;
+  batchLimit: number;
 }
 
 const DEFAULT_CACHE_DIR = join(homedir(), '.local-embed', 'models');
@@ -23,6 +27,9 @@ export async function loadConfig(): Promise<Config> {
   return {
     port: Number(process.env['PORT'] ?? file.port ?? 9877),
     host: process.env['HOST'] ?? file.host ?? '0.0.0.0',
-    cache_dir: process.env['EMBED_CACHE_DIR'] ?? file.cache_dir ?? DEFAULT_CACHE_DIR,
+    defaultModel: process.env['EMBED_MODEL'] ?? file.defaultModel ?? DEFAULT_MODEL.name,
+    cacheDir: process.env['EMBED_CACHE_DIR'] ?? file.cacheDir ?? DEFAULT_CACHE_DIR,
+    prewarm: (process.env['EMBED_PREWARM'] ?? String(file.prewarm ?? 'false')) === 'true',
+    batchLimit: Number(process.env['EMBED_BATCH_LIMIT'] ?? file.batchLimit ?? 512),
   };
 }

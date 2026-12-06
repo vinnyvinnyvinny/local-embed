@@ -1,19 +1,58 @@
-export interface ModelInfo {
+import { existsSync } from 'fs';
+import { join } from 'path';
+
+export type TaskType = 'search_document' | 'search_query' | 'classification' | 'clustering';
+
+export const TASK_PREFIXES: Record<TaskType, string> = {
+  search_document: 'search_document: ',
+  search_query: 'search_query: ',
+  classification: 'classification: ',
+  clustering: 'clustering: ',
+};
+
+export const SUPPORTED_DIMENSIONS = [64, 128, 256, 512, 768] as const;
+export type SupportedDimensions = typeof SUPPORTED_DIMENSIONS[number];
+
+export interface EmbedModel {
   name: string;
   xenova_id: string;
-  dimensions: number;
+  size_mb: number;
   max_tokens: number;
-  task_prefix: string;
+  dimensions: number;
+  matryoshka_dimensions: number[];
+  isDefault?: boolean;
 }
 
-export const KNOWN_MODELS: ModelInfo[] = [
+export const KNOWN_MODELS: EmbedModel[] = [
   {
     name: 'nomic-embed-text-v1.5',
     xenova_id: 'Xenova/nomic-embed-text-v1.5',
-    dimensions: 768,
+    size_mb: 270,
     max_tokens: 8192,
-    task_prefix: 'search_document: ',
+    dimensions: 768,
+    matryoshka_dimensions: [64, 128, 256, 512, 768],
+    isDefault: true,
   },
 ];
 
-export const DEFAULT_MODEL = KNOWN_MODELS[0];
+export const DEFAULT_MODEL = KNOWN_MODELS.find(m => m.isDefault) ?? KNOWN_MODELS[0];
+
+export function modelByName(name: string): EmbedModel | undefined {
+  return KNOWN_MODELS.find(m => m.name === name);
+}
+
+// @xenova/transformers stores files at <cacheDir>/<org>/<model-name>/
+export function isModelDownloaded(model: EmbedModel, cacheDir: string): boolean {
+  const [org, modelName] = model.xenova_id.split('/');
+  return existsSync(join(cacheDir, org, modelName));
+}
+
+export function l2Normalize(vec: number[]): number[] {
+  const norm = Math.sqrt(vec.reduce((sum, v) => sum + v * v, 0));
+  return norm === 0 ? vec : vec.map(v => v / norm);
+}
+
+export function truncateAndNormalize(vec: number[], dimensions: number): number[] {
+  const sliced = dimensions === vec.length ? vec : vec.slice(0, dimensions);
+  return l2Normalize(sliced);
+}

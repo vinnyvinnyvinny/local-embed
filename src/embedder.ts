@@ -1,48 +1,112 @@
 import { Mutex } from 'async-mutex';
-import { DEFAULT_MODEL } from './models.js';
+import { rm } from 'fs/promises';
+import { join } from 'path';
+import { EmbedModel, TaskType, TASK_PREFIXES, isModelDownloaded, truncateAndNormalize } from './models.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Pipeline = any;
 
-let pipe: Pipeline | null = null;
+let loadedPipe: Pipeline | null = null;
+let loadedModelName: string | null = null;
 let loadError: Error | null = null;
 const loadMutex = new Mutex();
+const downloadInProgress = new Set<string>();
 
-let cacheDir: string | undefined;
+let _cacheDir: string | undefined;
 
 export function configureCacheDir(dir: string): void {
-  cacheDir = dir;
+  _cacheDir = dir;
+}
+
+export function getCacheDir(): string | undefined {
+  return _cacheDir;
 }
 
 export function isLoaded(): boolean {
-  return pipe !== null;
+  return loadedPipe !== null;
 }
 
-export async function ensureLoaded(): Promise<Pipeline> {
-  if (pipe) return pipe;
+export function getLoadedModelName(): string | null {
+  return loadedModelName;
+}
+
+export function isDownloadInProgress(modelName: string): boolean {
+  return downloadInProgress.has(modelName);
+}
+
+export function isDownloaded(model: EmbedModel): boolean {
+  if (!_cacheDir) return false;
+  return isModelDownloaded(model, _cacheDir);
+}
+
+// Trigger a background download; does not block the caller.
+export function startDownload(model: EmbedModel): void {
+  if (downloadInProgress.has(model.name)) return;
+  downloadInProgress.add(model.name);
+  // Reset load error so a subsequent embed can retry after pull completes.
+  loadError = null;
+
+  const dir = _cacheDir;
+
+  import('@xenova/transformers').then(async ({ pipeline, env }) => {
+    if (dir) env.cacheDir = dir;
+    env.allowLocalModels = true;
+    env.allowRemoteModels = true;
+    console.log(`[embedder] Downloading ${model.xenova_id} …`);
+    const p = await pipeline('feature-extraction', model.xenova_id, { cache_dir: dir });
+    // Hold it in memory so the first embed after pull doesn't re-load.
+    if (!loadedPipe) {
+      loadedPipe = p;
+      loadedModelName = model.name;
+      console.log(`[embedder] ${model.xenova_id} downloaded and loaded`);
+    }
+  }).catch((err: unknown) => {
+    console.error(`[embedder] Download failed for ${model.name}:`, err instanceof Error ? err.message : err);
+  }).finally(() => {
+    downloadInProgress.delete(model.name);
+  });
+}
+
+export async function deleteModel(model: EmbedModel): Promise<boolean> {
+  if (!_cacheDir) return false;
+  const [org, modelName] = model.xenova_id.split('/');
+  const modelDir = join(_cacheDir, org, modelName);
+  if (!isModelDownloaded(model, _cacheDir)) return false;
+  await rm(modelDir, { recursive: true });
+  if (loadedModelName === model.name) {
+    loadedPipe = null;
+    loadedModelName = null;
+    loadError = null;
+  }
+  return true;
+}
+
+export async function ensureLoaded(model: EmbedModel): Promise<Pipeline> {
+  if (loadedPipe && loadedModelName === model.name) return loadedPipe;
 
   return loadMutex.runExclusive(async () => {
-    if (pipe) return pipe;
+    if (loadedPipe && loadedModelName === model.name) return loadedPipe;
+
+    // Unload a different model if one is currently in memory.
+    if (loadedPipe && loadedModelName !== model.name) {
+      loadedPipe = null;
+      loadedModelName = null;
+      loadError = null;
+    }
+
     if (loadError) throw loadError;
 
     try {
-      // Dynamic import — @xenova/transformers is ESM-only and large; import once.
       const { pipeline, env } = await import('@xenova/transformers');
-
-      if (cacheDir) {
-        env.cacheDir = cacheDir;
-      }
-
-      // Suppress verbose model-load progress logs.
+      if (_cacheDir) env.cacheDir = _cacheDir;
       env.allowLocalModels = true;
-      env.allowRemoteModels = true;
+      env.allowRemoteModels = false; // Load from cache only — pull must be done first.
 
-      console.log(`[embedder] Loading ${DEFAULT_MODEL.xenova_id} …`);
-      pipe = await pipeline('feature-extraction', DEFAULT_MODEL.xenova_id, {
-        cache_dir: cacheDir,
-      });
+      console.log(`[embedder] Loading ${model.xenova_id} …`);
+      loadedPipe = await pipeline('feature-extraction', model.xenova_id, { cache_dir: _cacheDir });
+      loadedModelName = model.name;
       console.log('[embedder] Model ready');
-      return pipe;
+      return loadedPipe;
     } catch (err) {
       loadError = err instanceof Error ? err : new Error(String(err));
       throw loadError;
@@ -50,31 +114,37 @@ export async function ensureLoaded(): Promise<Pipeline> {
   });
 }
 
-function l2Normalize(vec: number[]): number[] {
-  const norm = Math.sqrt(vec.reduce((sum, v) => sum + v * v, 0));
-  return norm === 0 ? vec : vec.map(v => v / norm);
+export async function embed(
+  text: string,
+  model: EmbedModel,
+  task: TaskType = 'search_document',
+  dimensions: number = model.dimensions,
+): Promise<number[]> {
+  const p = await ensureLoaded(model);
+  const prefixed = TASK_PREFIXES[task] + text;
+  const output = await p(prefixed, { pooling: 'mean', normalize: false });
+  const fullVec = Array.from(output.data as Float32Array) as number[];
+  return truncateAndNormalize(fullVec, dimensions);
 }
 
-export async function embed(text: string): Promise<number[]> {
-  const p = await ensureLoaded();
-  const prefixed = DEFAULT_MODEL.task_prefix + text;
-  const output = await p(prefixed, { pooling: 'mean', normalize: false });
-  const vec = Array.from(output.data as Float32Array) as number[];
-  return l2Normalize(vec);
-}
-
-export async function embedBatch(texts: string[]): Promise<number[][]> {
-  const p = await ensureLoaded();
-  const prefixed = texts.map(t => DEFAULT_MODEL.task_prefix + t);
+export async function embedBatch(
+  texts: string[],
+  model: EmbedModel,
+  task: TaskType = 'search_document',
+  dimensions: number = model.dimensions,
+): Promise<number[][]> {
+  const p = await ensureLoaded(model);
+  const prefixed = texts.map(t => TASK_PREFIXES[task] + t);
   const output = await p(prefixed, { pooling: 'mean', normalize: false });
 
-  const dims = DEFAULT_MODEL.dimensions;
+  // Always read full model dimensions from the output, then truncate.
+  const fullDims = model.dimensions;
   const data = Array.from(output.data as Float32Array) as number[];
   const results: number[][] = [];
 
   for (let i = 0; i < texts.length; i++) {
-    const slice = data.slice(i * dims, (i + 1) * dims);
-    results.push(l2Normalize(slice));
+    const fullVec = data.slice(i * fullDims, (i + 1) * fullDims);
+    results.push(truncateAndNormalize(fullVec, dimensions));
   }
 
   return results;

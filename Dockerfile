@@ -14,6 +14,7 @@ COPY --from=builder /app/package.json ./package.json
 ENV PORT=9877
 ENV HOST=0.0.0.0
 ENV EMBED_CACHE_DIR=/data/models
+ENV EMBED_PREWARM=false
 
 VOLUME ["/data/models"]
 EXPOSE 9877
