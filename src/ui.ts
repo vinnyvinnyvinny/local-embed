@@ -318,11 +318,26 @@ async function doEmbed() {
 
 function copyJson() {
   if (!lastResponse) return;
-  navigator.clipboard.writeText(JSON.stringify(lastResponse, null, 2)).then(() => {
-    const btn = document.getElementById('copyBtn');
-    btn.textContent = 'Copied ✓';
-    setTimeout(() => { btn.textContent = 'Copy JSON'; }, 1500);
-  });
+  const text = JSON.stringify(lastResponse, null, 2);
+  const btn = document.getElementById('copyBtn');
+  const done = () => { btn.textContent = 'Copied ✓'; setTimeout(() => { btn.textContent = 'Copy JSON'; }, 1500); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  } else {
+    fallbackCopy(text, done);
+  }
+}
+
+function fallbackCopy(text, cb) {
+  const el = document.createElement('textarea');
+  el.value = text;
+  el.style.position = 'fixed';
+  el.style.opacity = '0';
+  document.body.appendChild(el);
+  el.focus();
+  el.select();
+  try { document.execCommand('copy'); cb(); } catch {}
+  document.body.removeChild(el);
 }
 
 async function doCompare() {
