@@ -1,0 +1,8 @@
+services:
+  local-embed:
+    build: .
+    ports:
+      - "9877:9877"
+    volumes:
+      - ~/.local-embed/models:/data/models
+    restart: unless-stopped
