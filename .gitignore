@@ -1,4 +1,9 @@
 node_modules/
 dist/
+# Compiled test artifacts (vitest runs TS directly)
+test/**/*.js
+test/**/*.js.map
+test/**/*.d.ts
+test/**/*.d.ts.map
 *.log
 .DS_Store

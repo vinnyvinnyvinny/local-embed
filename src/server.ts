@@ -109,6 +109,9 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
     if (texts.some(t => typeof t !== 'string')) {
       return reply.status(400).send({ error: 'All elements of text must be strings' });
     }
+    if (texts.some(t => (t as string).length === 0)) {
+      return reply.status(400).send({ error: 'Field text must not be empty' });
+    }
 
     const validTasks: TaskType[] = ['search_document', 'search_query', 'classification', 'clustering'];
     const task: TaskType = (body.task as TaskType) ?? 'search_document';
