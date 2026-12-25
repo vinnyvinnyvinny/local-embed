@@ -2,9 +2,14 @@ services:
   local-embed:
     build: .
     ports:
-      - "9877:9877"
+      # PORT in .env changes the host port; the container always uses 9877.
+      - "${PORT:-9877}:9877"
     volumes:
       - ~/.local-embed/models:/data/models
     environment:
-      - HUGGING_FACE_HUB_TOKEN=${HUGGING_FACE_HUB_TOKEN:-}
+      # The model library reads HF_TOKEN; HUGGING_FACE_HUB_TOKEN is our .env name for it.
+      - HF_TOKEN=${HF_TOKEN:-${HUGGING_FACE_HUB_TOKEN:-}}
+      - EMBED_MODEL=${EMBED_MODEL:-nomic-embed-text-v1.5}
+      - EMBED_PREWARM=${EMBED_PREWARM:-true}
+      - EMBED_BATCH_LIMIT=${EMBED_BATCH_LIMIT:-512}
     restart: unless-stopped

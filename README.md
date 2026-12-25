@@ -22,7 +22,7 @@ The model requires accepting Nomic's license before downloading:
 
 ```bash
 cp .env.example .env
-# Open .env and replace hf_your_token_here with your token
+# Open .env, uncomment HUGGING_FACE_HUB_TOKEN and set it to your token
 ```
 
 ### 3. Start the service
@@ -99,15 +99,15 @@ Embeddings are L2-normalised. Cosine similarity = dot product between two vector
 
 ## Configuration
 
-Copy `.env.example` to `.env` and edit as needed:
+Copy `.env.example` to `.env` and edit as needed, then run `docker compose up -d` to apply:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `HUGGING_FACE_HUB_TOKEN` | — | **Required for model download** |
-| `PORT` | `9877` | Service port |
+| `PORT` | `9877` | Service port (the host port with Docker) |
 | `EMBED_MODEL` | `nomic-embed-text-v1.5` | Default model |
-| `EMBED_PREWARM` | `false` | Load model at startup |
-| `EMBED_CACHE_DIR` | `/data/models` | Model cache path (inside container) |
+| `EMBED_PREWARM` | `true` with Docker, else `false` | Load model at startup, if downloaded |
+| `EMBED_CACHE_DIR` | `~/.local-embed/models` | Model cache path; without Docker only |
 | `EMBED_BATCH_LIMIT` | `512` | Max texts per request |
 
 ---
