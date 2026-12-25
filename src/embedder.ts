@@ -6,6 +6,10 @@ import { EmbedModel, TaskType, TASK_PREFIXES, isModelDownloaded, truncateAndNorm
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Pipeline = any;
 
+// The 8-bit model (onnx/model_quantized.onnx). The library's default is the much
+// larger full-precision one, whose vectors differ from those already stored.
+const MODEL_DTYPE = 'q8';
+
 let loadedPipe: Pipeline | null = null;
 let loadedModelName: string | null = null;
 let loadError: Error | null = null;
@@ -48,14 +52,14 @@ export function startDownload(model: EmbedModel): void {
 
   const dir = _cacheDir;
 
-  import('@xenova/transformers').then(async ({ pipeline, env }) => {
+  import('@huggingface/transformers').then(async ({ pipeline, env }) => {
     if (dir) env.cacheDir = dir;
     env.allowLocalModels = true;
     env.allowRemoteModels = true;
     const hfToken = process.env.HUGGING_FACE_HUB_TOKEN ?? process.env.HF_TOKEN;
     if (hfToken) (env as Record<string, unknown>).auth_token = hfToken;
     console.log(`[embedder] Downloading ${model.xenova_id} …`);
-    const p = await pipeline('feature-extraction', model.xenova_id, { cache_dir: dir });
+    const p = await pipeline('feature-extraction', model.xenova_id, { cache_dir: dir, dtype: MODEL_DTYPE });
     // Hold it in memory so the first embed after pull doesn't re-load.
     if (!loadedPipe) {
       loadedPipe = p;
@@ -99,7 +103,7 @@ export async function ensureLoaded(model: EmbedModel): Promise<Pipeline> {
     if (loadError) throw loadError;
 
     try {
-      const { pipeline, env } = await import('@xenova/transformers');
+      const { pipeline, env } = await import('@huggingface/transformers');
       if (_cacheDir) env.cacheDir = _cacheDir;
       env.allowLocalModels = true;
       env.allowRemoteModels = false; // Load from cache only — pull must be done first.
@@ -107,7 +111,7 @@ export async function ensureLoaded(model: EmbedModel): Promise<Pipeline> {
       if (hfToken) (env as Record<string, unknown>).auth_token = hfToken;
 
       console.log(`[embedder] Loading ${model.xenova_id} …`);
-      loadedPipe = await pipeline('feature-extraction', model.xenova_id, { cache_dir: _cacheDir });
+      loadedPipe = await pipeline('feature-extraction', model.xenova_id, { cache_dir: _cacheDir, dtype: MODEL_DTYPE });
       loadedModelName = model.name;
       console.log('[embedder] Model ready');
       return loadedPipe;

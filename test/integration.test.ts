@@ -1,6 +1,6 @@
 /**
  * Integration tests for the HTTP API.
- * @xenova/transformers and the embedder are mocked — no model download required.
+ * @huggingface/transformers and the embedder are mocked — no model download required.
  */
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { FastifyInstance } from 'fastify';

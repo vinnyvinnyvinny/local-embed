@@ -41,7 +41,7 @@ export function modelByName(name: string): EmbedModel | undefined {
   return KNOWN_MODELS.find(m => m.name === name);
 }
 
-// @xenova/transformers stores files at <cacheDir>/<org>/<model-name>/
+// @huggingface/transformers stores files at <cacheDir>/<org>/<model-name>/
 export function isModelDownloaded(model: EmbedModel, cacheDir: string): boolean {
   const [org, modelName] = model.xenova_id.split('/');
   return existsSync(join(cacheDir, org, modelName));

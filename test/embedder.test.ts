@@ -2,7 +2,7 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 
 // Fake model: records each call and returns a fixed 768-value vector.
 const { pipe } = vi.hoisted(() => ({ pipe: vi.fn() }));
-vi.mock('@xenova/transformers', () => ({ env: {}, pipeline: async () => pipe }));
+vi.mock('@huggingface/transformers', () => ({ env: {}, pipeline: async () => pipe }));
 
 import { embedBatch } from '../src/embedder.js';
 import { DEFAULT_MODEL } from '../src/models.js';
