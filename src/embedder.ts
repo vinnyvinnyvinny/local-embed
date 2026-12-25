@@ -1,6 +1,6 @@
 import { Mutex } from 'async-mutex';
-import { rm } from 'fs/promises';
-import { join } from 'path';
+import { existsSync } from 'fs';
+import { rename, rm } from 'fs/promises';
 import {
   DEFAULT_MAX_TOKENS,
   EmbedModel,
@@ -8,6 +8,7 @@ import {
   TASK_PREFIXES,
   TextTooLongError,
   isModelDownloaded,
+  modelDir,
   truncateAndNormalize,
 } from './models.js';
 
@@ -25,9 +26,9 @@ const MODEL_OPTIONS = {
 
 let loadedPipe: Pipeline | null = null;
 let loadedModelName: string | null = null;
-let loadError: Error | null = null;
 const loadMutex = new Mutex();
 const downloadInProgress = new Set<string>();
+const downloadErrors = new Map<string, string>();
 
 let _cacheDir: string | undefined;
 
@@ -57,51 +58,88 @@ export function isDownloadInProgress(modelName: string): boolean {
   return downloadInProgress.has(modelName);
 }
 
+// Why the last download failed, or null if it didn't.
+export function getDownloadError(modelName: string): string | null {
+  return downloadErrors.get(modelName) ?? null;
+}
+
 export function isDownloaded(model: EmbedModel): boolean {
   if (!_cacheDir) return false;
   return isModelDownloaded(model, _cacheDir);
+}
+
+async function createPipeline(model: EmbedModel, allowDownload: boolean): Promise<Pipeline> {
+  const { pipeline, env } = await import('@huggingface/transformers');
+  if (_cacheDir) env.cacheDir = _cacheDir;
+  env.allowLocalModels = true;
+  env.allowRemoteModels = allowDownload;
+  return pipeline('feature-extraction', model.xenova_id, { cache_dir: _cacheDir, ...MODEL_OPTIONS });
+}
+
+// Fetches any missing files and loads the model. If all the files were already
+// there but won't load, one is damaged, so fetch a fresh set. The old set is put
+// back if that fails.
+async function downloadAndLoad(model: EmbedModel): Promise<Pipeline> {
+  const hadAllFiles = isDownloaded(model);
+  try {
+    return await createPipeline(model, true);
+  } catch (err) {
+    if (!hadAllFiles || !_cacheDir) throw err;
+    console.error(`[embedder] ${model.name} won't load, downloading a fresh copy:`, errorMessage(err));
+    const dir = modelDir(model, _cacheDir);
+    const damaged = `${dir}.damaged`;
+    await rm(damaged, { recursive: true, force: true });
+    await rename(dir, damaged);
+    try {
+      const pipe = await createPipeline(model, true);
+      await rm(damaged, { recursive: true, force: true });
+      return pipe;
+    } catch (retryErr) {
+      await rm(dir, { recursive: true, force: true });
+      await rename(damaged, dir);
+      throw retryErr;
+    }
+  }
+}
+
+function errorMessage(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  // Network errors often say only "terminated" or "fetch failed", with the reason in the cause.
+  return err.cause instanceof Error ? `${err.message} (${err.cause.message})` : err.message;
 }
 
 // Trigger a background download; does not block the caller.
 export function startDownload(model: EmbedModel): void {
   if (downloadInProgress.has(model.name)) return;
   downloadInProgress.add(model.name);
-  // Reset load error so a subsequent embed can retry after pull completes.
-  loadError = null;
+  downloadErrors.delete(model.name);
+  console.log(`[embedder] Downloading ${model.xenova_id} …`);
 
-  const dir = _cacheDir;
-
-  import('@huggingface/transformers').then(async ({ pipeline, env }) => {
-    if (dir) env.cacheDir = dir;
-    env.allowLocalModels = true;
-    env.allowRemoteModels = true;
-    const hfToken = process.env.HUGGING_FACE_HUB_TOKEN ?? process.env.HF_TOKEN;
-    if (hfToken) (env as Record<string, unknown>).auth_token = hfToken;
-    console.log(`[embedder] Downloading ${model.xenova_id} …`);
-    const p = await pipeline('feature-extraction', model.xenova_id, { cache_dir: dir, ...MODEL_OPTIONS });
+  downloadAndLoad(model).then(pipe => {
+    console.log(`[embedder] ${model.xenova_id} downloaded`);
     // Hold it in memory so the first embed after pull doesn't re-load.
     if (!loadedPipe) {
-      loadedPipe = p;
+      loadedPipe = pipe;
       loadedModelName = model.name;
-      console.log(`[embedder] ${model.xenova_id} downloaded and loaded`);
     }
   }).catch((err: unknown) => {
-    console.error(`[embedder] Download failed for ${model.name}:`, err instanceof Error ? err.message : err);
+    downloadErrors.set(model.name, errorMessage(err));
+    console.error(`[embedder] Download failed for ${model.name}:`, errorMessage(err));
   }).finally(() => {
     downloadInProgress.delete(model.name);
   });
 }
 
+// Also clears up after a partial download. Returns false if there was nothing to delete.
 export async function deleteModel(model: EmbedModel): Promise<boolean> {
   if (!_cacheDir) return false;
-  const [org, modelName] = model.xenova_id.split('/');
-  const modelDir = join(_cacheDir, org, modelName);
-  if (!isModelDownloaded(model, _cacheDir)) return false;
-  await rm(modelDir, { recursive: true });
+  const dir = modelDir(model, _cacheDir);
+  if (!existsSync(dir)) return false;
+  await rm(dir, { recursive: true });
+  downloadErrors.delete(model.name);
   if (loadedModelName === model.name) {
     loadedPipe = null;
     loadedModelName = null;
-    loadError = null;
   }
   return true;
 }
@@ -113,31 +151,16 @@ export async function ensureLoaded(model: EmbedModel): Promise<Pipeline> {
     if (loadedPipe && loadedModelName === model.name) return loadedPipe;
 
     // Unload a different model if one is currently in memory.
-    if (loadedPipe && loadedModelName !== model.name) {
-      loadedPipe = null;
-      loadedModelName = null;
-      loadError = null;
-    }
+    loadedPipe = null;
+    loadedModelName = null;
 
-    if (loadError) throw loadError;
-
-    try {
-      const { pipeline, env } = await import('@huggingface/transformers');
-      if (_cacheDir) env.cacheDir = _cacheDir;
-      env.allowLocalModels = true;
-      env.allowRemoteModels = false; // Load from cache only — pull must be done first.
-      const hfToken = process.env.HUGGING_FACE_HUB_TOKEN ?? process.env.HF_TOKEN;
-      if (hfToken) (env as Record<string, unknown>).auth_token = hfToken;
-
-      console.log(`[embedder] Loading ${model.xenova_id} …`);
-      loadedPipe = await pipeline('feature-extraction', model.xenova_id, { cache_dir: _cacheDir, ...MODEL_OPTIONS });
-      loadedModelName = model.name;
-      console.log('[embedder] Model ready');
-      return loadedPipe;
-    } catch (err) {
-      loadError = err instanceof Error ? err : new Error(String(err));
-      throw loadError;
-    }
+    // Load from disk only — pull must be done first. A failure isn't remembered,
+    // so the next request tries again.
+    console.log(`[embedder] Loading ${model.xenova_id} …`);
+    loadedPipe = await createPipeline(model, false);
+    loadedModelName = model.name;
+    console.log('[embedder] Model ready');
+    return loadedPipe;
   });
 }
 

@@ -217,6 +217,12 @@ function applyHealth(h) {
   }
 }
 
+function escapeHtml(s) {
+  const el = document.createElement('div');
+  el.textContent = s;
+  return el.innerHTML;
+}
+
 async function fetchModels() {
   const list = document.getElementById('modelList');
   try {
@@ -229,43 +235,30 @@ async function fetchModels() {
         <div class="model-info">
           <div class="model-name">\${m.name}</div>
           <div class="model-meta">\${m.size_mb}MB · \${m.dimensions}d · \${m.max_tokens} tokens\${m.is_default ? ' · <strong>default</strong>' : ''}</div>
+          \${m.download_error ? \`<div class="model-meta" style="color:var(--danger)">Download failed: \${escapeHtml(m.download_error)}</div>\` : ''}
         </div>
         <div class="model-actions">
-          <span class="badge \${m.downloaded ? 'downloaded' : 'not-downloaded'}" id="badge-\${m.name}">\${m.downloaded ? 'Downloaded' : 'Not downloaded'}</span>
-          \${!m.downloaded ? \`<button class="btn btn-outline btn-sm" id="pull-\${m.name}" onclick="pullModel('\${m.name}')">Download</button>\` : ''}
+          <span class="badge \${m.downloaded ? 'downloaded' : 'not-downloaded'}">\${m.downloaded ? 'Downloaded' : 'Not downloaded'}</span>
+          \${m.downloading
+            ? '<button class="btn btn-outline btn-sm" disabled><div class="spinner spinner-dark"></div> Downloading…</button>'
+            : !m.downloaded || m.download_error
+              ? \`<button class="btn btn-outline btn-sm" onclick="pullModel('\${m.name}')">\${m.download_error ? 'Try again' : 'Download'}</button>\`
+              : ''}
         </div>
       </div>
     \`).join('');
+    // Check more often while something is downloading.
+    if (models.some(m => m.downloading)) setTimeout(fetchModels, 2000);
   } catch {
     list.innerHTML = '<div style="color:var(--danger);font-size:13px">Failed to load models.</div>';
   }
 }
 
 async function pullModel(name) {
-  const btn = document.getElementById('pull-' + name);
-  if (btn) { btn.disabled = true; btn.innerHTML = '<div class="spinner spinner-dark"></div> Downloading…'; }
   try {
     await fetch('/models/' + encodeURIComponent(name) + '/pull', { method: 'POST' });
-  } catch { /* ignore — polling will confirm */ }
-  pollModelDownload(name);
-}
-
-function pollModelDownload(name) {
-  const interval = setInterval(async () => {
-    try {
-      const r = await fetch('/models');
-      if (!r.ok) return;
-      const models = await r.json();
-      const m = models.find(x => x.name === name);
-      if (m && m.downloaded) {
-        clearInterval(interval);
-        const badge = document.getElementById('badge-' + name);
-        if (badge) { badge.className = 'badge downloaded'; badge.textContent = 'Downloaded'; }
-        const btn = document.getElementById('pull-' + name);
-        if (btn) btn.remove();
-      }
-    } catch { /* retry */ }
-  }, 2000);
+  } catch { /* the list shows what happened */ }
+  fetchModels();
 }
 
 async function doEmbed() {

@@ -23,6 +23,7 @@ vi.mock('../src/embedder.js', () => {
     configureMaxTokens: vi.fn(),
     isLoaded: vi.fn().mockReturnValue(false),
     getLoadedModelName: vi.fn().mockReturnValue(null),
+    getDownloadError: vi.fn().mockReturnValue(null),
     isDownloadInProgress: vi.fn().mockReturnValue(false),
     isDownloaded: vi.fn().mockReturnValue(true),
     startDownload: vi.fn(),
@@ -186,9 +187,17 @@ describe('DELETE /models/:name', () => {
   });
 
   it('returns 404 when model is not downloaded', async () => {
-    vi.mocked(modelsModule.isModelDownloaded).mockReturnValueOnce(false);
+    vi.mocked(embedderModule.deleteModel).mockResolvedValueOnce(false);
     const res = await inject(server, 'DELETE', '/models/nomic-embed-text-v1.5');
     expect(res.statusCode).toBe(404);
+  });
+
+  it('returns 409 while the model is downloading', async () => {
+    vi.mocked(embedderModule.deleteModel).mockClear();
+    vi.mocked(embedderModule.isDownloadInProgress).mockReturnValueOnce(true);
+    const res = await inject(server, 'DELETE', '/models/nomic-embed-text-v1.5');
+    expect(res.statusCode).toBe(409);
+    expect(embedderModule.deleteModel).not.toHaveBeenCalled();
   });
 
   it('returns 404 for an unknown model', async () => {

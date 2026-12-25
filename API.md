@@ -51,6 +51,8 @@ Lists all available models.
     "dimensions": 768,
     "matryoshka_dimensions": [64, 128, 256, 512, 768],
     "downloaded": true,
+    "downloading": false,
+    "download_error": null,
     "is_default": true
   }
 ]
@@ -75,13 +77,15 @@ Errors:
 - `404` — unknown model name
 - `409` — download already in progress
 
-Poll `GET /models` to check `downloaded: true`.
+Poll `GET /models` until `downloading` is `false`. The download worked if `downloaded` is `true` and `download_error` is `null`; otherwise `download_error` says what went wrong. Call this again to retry: files that already arrived are kept.
+
+If a complete model won't load, calling this replaces it with a fresh copy, and keeps the old one if that fails.
 
 ---
 
 ### DELETE /models/:name
 
-Delete a downloaded model from disk.
+Delete a downloaded model from disk, or clear up after a partial download. Returns `404` if there is nothing to delete, and `409` while a download is running.
 
 ```
 DELETE /models/nomic-embed-text-v1.5

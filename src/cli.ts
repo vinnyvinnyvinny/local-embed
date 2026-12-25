@@ -101,18 +101,24 @@ program
       console.log(`Downloading ${modelName} …`);
     }
 
-    // Poll GET /models until downloaded
+    // Poll GET /models until the download finishes or fails
     const start = Date.now();
     const TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
     while (Date.now() - start < TIMEOUT_MS) {
       await new Promise(r => setTimeout(r, 2000));
       try {
         const modelsRes = await fetch(`${baseUrl}/models`);
-        const models = await modelsRes.json() as Array<{ name: string; downloaded: boolean }>;
+        const models = await modelsRes.json() as Array<{
+          name: string; downloaded: boolean; downloading: boolean; download_error: string | null;
+        }>;
         const m = models.find(x => x.name === modelName);
-        if (m?.downloaded) {
-          console.log(`✓ ${modelName} downloaded`);
-          return;
+        if (m && !m.downloading) {
+          if (m.downloaded && !m.download_error) {
+            console.log(`\n✓ ${modelName} downloaded`);
+            return;
+          }
+          console.error(`\nDownload failed: ${m.download_error ?? 'it stopped before finishing'}`);
+          process.exit(1);
         }
         process.stdout.write('.');
       } catch {

@@ -48,9 +48,16 @@ export function modelByName(name: string): EmbedModel | undefined {
 }
 
 // @huggingface/transformers stores files at <cacheDir>/<org>/<model-name>/
+export function modelDir(model: EmbedModel, cacheDir: string): string {
+  return join(cacheDir, ...model.xenova_id.split('/'));
+}
+
+const MODEL_FILES = ['config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/model_quantized.onnx'];
+
+// The library gives a file its final name only once it has fully arrived, so a
+// model is complete when every file is present.
 export function isModelDownloaded(model: EmbedModel, cacheDir: string): boolean {
-  const [org, modelName] = model.xenova_id.split('/');
-  return existsSync(join(cacheDir, org, modelName));
+  return MODEL_FILES.every(file => existsSync(join(modelDir(model, cacheDir), file)));
 }
 
 export function l2Normalize(vec: number[]): number[] {

@@ -10,6 +10,7 @@ import {
   configureMaxTokens,
   embedBatch,
   ensureLoaded,
+  getDownloadError,
   isDownloadInProgress,
   isLoaded,
   startDownload,
@@ -76,6 +77,8 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
       dimensions: m.dimensions,
       matryoshka_dimensions: m.matryoshka_dimensions,
       downloaded: isModelDownloaded(m, config.cacheDir),
+      downloading: isDownloadInProgress(m.name),
+      download_error: getDownloadError(m.name),
       is_default: m.name === defaultModel.name,
     }))
   );
@@ -95,10 +98,12 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
   server.delete<{ Params: { name: string } }>('/models/:name', async (request, reply) => {
     const model = modelByName(request.params.name);
     if (!model) return reply.status(404).send({ error: `Unknown model: ${request.params.name}` });
-    if (!isModelDownloaded(model, config.cacheDir)) {
+    if (isDownloadInProgress(model.name)) {
+      return reply.status(409).send({ error: `${model.name} is still downloading` });
+    }
+    if (!(await deleteModel(model))) {
       return reply.status(404).send({ error: `Model ${model.name} is not downloaded` });
     }
-    await deleteModel(model);
     return { status: 'deleted', model: model.name };
   });
 
@@ -165,7 +170,7 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
       await withTimeout(ensureLoaded(model), LOAD_TIMEOUT_MS, 'Model load timed out after 5 minutes');
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      return reply.status(500).send({ error: `Model load failed: ${message}` });
+      return reply.status(500).send({ error: `Model load failed. If this keeps happening, download it again with POST /models/${model.name}/pull. Details: ${message}` });
     }
 
     try {
@@ -231,7 +236,7 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
       await withTimeout(ensureLoaded(model), LOAD_TIMEOUT_MS, 'Model load timed out after 5 minutes');
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      return reply.status(500).send({ error: `Model load failed: ${message}` });
+      return reply.status(500).send({ error: `Model load failed. If this keeps happening, download it again with POST /models/${model.name}/pull. Details: ${message}` });
     }
 
     try {
