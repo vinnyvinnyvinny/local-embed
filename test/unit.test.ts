@@ -72,8 +72,8 @@ describe('DEFAULT_MODEL', () => {
     expect(DEFAULT_MODEL.size_mb).toBeGreaterThan(0);
   });
 
-  it('has xenova_id Xenova/nomic-embed-text-v1.5', () => {
-    expect(DEFAULT_MODEL.xenova_id).toBe('Xenova/nomic-embed-text-v1.5');
+  it('has xenova_id nomic-ai/nomic-embed-text-v1.5', () => {
+    expect(DEFAULT_MODEL.xenova_id).toBe('nomic-ai/nomic-embed-text-v1.5');
   });
 });
 

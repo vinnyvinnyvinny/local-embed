@@ -134,7 +134,7 @@ describe('GET /models', () => {
     }>;
     const nomic = models.find(m => m.name === 'nomic-embed-text-v1.5');
     expect(nomic).toBeDefined();
-    expect(nomic!.xenova_id).toBe('Xenova/nomic-embed-text-v1.5');
+    expect(nomic!.xenova_id).toBe('nomic-ai/nomic-embed-text-v1.5');
     expect(nomic!.dimensions).toBe(768);
     expect(nomic!.matryoshka_dimensions).toEqual([64, 128, 256, 512, 768]);
     expect(nomic!.is_default).toBe(true);
