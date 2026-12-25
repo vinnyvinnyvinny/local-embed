@@ -11,6 +11,7 @@ import {
   modelDir,
   truncateAndNormalize,
 } from './models.js';
+import { fetchWithStallLimit } from './timeouts.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Pipeline = any;
@@ -23,6 +24,8 @@ const MODEL_OPTIONS = {
   // a few long texts of different lengths can build up past the container's limit.
   session_options: { enableCpuMemArena: false },
 } as const;
+
+const DOWNLOAD_STALL_MS = 60_000;
 
 let loadedPipe: Pipeline | null = null;
 let loadedModelName: string | null = null;
@@ -73,6 +76,7 @@ async function createPipeline(model: EmbedModel, allowDownload: boolean): Promis
   if (_cacheDir) env.cacheDir = _cacheDir;
   env.allowLocalModels = true;
   env.allowRemoteModels = allowDownload;
+  env.fetch = fetchWithStallLimit(DOWNLOAD_STALL_MS);
   return pipeline('feature-extraction', model.xenova_id, { cache_dir: _cacheDir, ...MODEL_OPTIONS });
 }
 

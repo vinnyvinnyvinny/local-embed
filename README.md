@@ -127,6 +127,10 @@ docker compose down
 docker compose up -d --build
 ```
 
+Stopping waits up to 25 seconds for active requests to finish.
+
+`docker compose ps` shows whether the service is healthy. `docker compose logs -t` shows errors, refused requests and requests that took over 2 seconds. The text you embed is never logged.
+
 Model files are preserved in `~/.local-embed/models/` across restarts and updates.
 
 ---

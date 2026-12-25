@@ -77,7 +77,7 @@ Errors:
 - `404` — unknown model name
 - `409` — download already in progress
 
-Poll `GET /models` until `downloading` is `false`. The download worked if `downloaded` is `true` and `download_error` is `null`; otherwise `download_error` says what went wrong. Call this again to retry: files that already arrived are kept.
+Poll `GET /models` until `downloading` is `false`. The download worked if `downloaded` is `true` and `download_error` is `null`; otherwise `download_error` says what went wrong. A download that receives no data for 60 seconds is stopped and reported as failed. Call this again to retry: files that already arrived are kept.
 
 If a complete model won't load, calling this replaces it with a fresh copy, and keeps the old one if that fails.
 

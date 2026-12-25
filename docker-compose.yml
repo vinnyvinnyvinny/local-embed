@@ -18,6 +18,8 @@ services:
     # A safety net: EMBED_MAX_TOKENS is what keeps normal use well below this.
     mem_limit: ${EMBED_MEMORY_LIMIT:-4g}
     memswap_limit: ${EMBED_MEMORY_LIMIT:-4g}
+    # Time to finish active requests before being killed.
+    stop_grace_period: 30s
     restart: unless-stopped
 
 # A fixed name, so other containers can join and call http://local-embed:9877.

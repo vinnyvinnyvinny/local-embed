@@ -1,10 +1,11 @@
-import Fastify, { FastifyInstance } from 'fastify';
+import Fastify, { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { join, dirname } from 'path';
 import { loadConfig, Config } from './config.js';
 import { getHtml } from './ui.js';
 import { refusalReason } from './access.js';
+import { withTimeout } from './timeouts.js';
 import {
   configureCacheDir,
   configureMaxTokens,
@@ -31,14 +32,26 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf-8')) as { version: string };
 const VERSION = pkg.version;
 
-function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error(message)), ms)),
-  ]);
+const LOAD_TIMEOUT_MS = 5 * 60 * 1000;
+const SLOW_REQUEST_MS = 2000;
+// Keep below stop_grace_period in docker-compose.yml.
+const SHUTDOWN_LIMIT_MS = 25_000;
+
+// Logs must never include the text being embedded, so failed and slow requests
+// are described only by route, status, time and number of texts.
+function logRequest(request: FastifyRequest, reply: FastifyReply): void {
+  if (reply.statusCode < 400 && reply.elapsedTime < SLOW_REQUEST_MS) return;
+  const body = request.body as { text?: unknown; texts?: unknown } | null | undefined;
+  const texts = body?.texts ?? body?.text;
+  const count = Array.isArray(texts) ? `, ${texts.length} texts` : '';
+  const route = request.routeOptions.url ?? '(unknown path)';
+  console.log(`[embed] ${request.method} ${route} ${reply.statusCode} in ${Math.round(reply.elapsedTime)}ms${count}`);
 }
 
-const LOAD_TIMEOUT_MS = 5 * 60 * 1000;
+function sendServerError(reply: FastifyReply, message: string): FastifyReply {
+  console.error(`[embed] ${message}`);
+  return reply.status(500).send({ error: message });
+}
 
 export async function buildServer(configOverride?: Partial<Config>): Promise<FastifyInstance> {
   const config: Config = { ...(await loadConfig()), ...configOverride };
@@ -52,6 +65,8 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
     const reason = refusalReason(request.headers.host, request.headers.origin, config.allowedHosts);
     if (reason) return reply.status(403).send({ error: reason });
   });
+
+  server.addHook('onResponse', async (request, reply) => logRequest(request, reply));
 
   // ── GET / (browser test UI) ──────────────────────────────────────────────
   server.get('/', async (_request, reply) => {
@@ -170,7 +185,7 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
       await withTimeout(ensureLoaded(model), LOAD_TIMEOUT_MS, 'Model load timed out after 5 minutes');
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      return reply.status(500).send({ error: `Model load failed. If this keeps happening, download it again with POST /models/${model.name}/pull. Details: ${message}` });
+      return sendServerError(reply, `Model load failed. If this keeps happening, download it again with POST /models/${model.name}/pull. Details: ${message}`);
     }
 
     try {
@@ -179,7 +194,7 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
     } catch (err) {
       if (err instanceof TextTooLongError) return reply.status(400).send({ error: err.message });
       const message = err instanceof Error ? err.message : String(err);
-      return reply.status(500).send({ error: `Inference error: ${message}` });
+      return sendServerError(reply, `Inference error: ${message}`);
     }
   });
 
@@ -236,7 +251,7 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
       await withTimeout(ensureLoaded(model), LOAD_TIMEOUT_MS, 'Model load timed out after 5 minutes');
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      return reply.status(500).send({ error: `Model load failed. If this keeps happening, download it again with POST /models/${model.name}/pull. Details: ${message}` });
+      return sendServerError(reply, `Model load failed. If this keeps happening, download it again with POST /models/${model.name}/pull. Details: ${message}`);
     }
 
     try {
@@ -245,16 +260,44 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
     } catch (err) {
       if (err instanceof TextTooLongError) return reply.status(400).send({ error: err.message });
       const message = err instanceof Error ? err.message : String(err);
-      return reply.status(500).send({ error: `Inference error: ${message}` });
+      return sendServerError(reply, `Inference error: ${message}`);
     }
   });
 
   return server;
 }
 
+// Finishes requests already being handled, then exits. A second signal, or taking
+// too long, exits straight away.
+function stopOnSignal(server: FastifyInstance): void {
+  let stopping = false;
+  const stop = (signal: string) => {
+    if (stopping) process.exit(1);
+    stopping = true;
+    console.log(`[embed] ${signal} received, finishing active requests`);
+    setTimeout(() => {
+      console.error('[embed] Requests still running, stopping anyway');
+      process.exit(1);
+    }, SHUTDOWN_LIMIT_MS);
+    server.close().then(
+      () => {
+        console.log('[embed] Stopped');
+        process.exit(0);
+      },
+      (err: unknown) => {
+        console.error('[embed] Stopping failed:', err instanceof Error ? err.message : err);
+        process.exit(1);
+      },
+    );
+  };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
+}
+
 export async function startServer(): Promise<void> {
   const config = await loadConfig();
   const server = await buildServer(config);
+  stopOnSignal(server);
 
   await server.listen({ port: config.port, host: config.host });
   console.log(`[embed] Listening on ${config.host}:${config.port}`);
