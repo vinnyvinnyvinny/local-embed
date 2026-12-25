@@ -56,6 +56,7 @@ const TEST_CONFIG = {
   cacheDir: '/tmp/test-embed-cache',
   prewarm: false,
   batchLimit: 512,
+  allowedHosts: [],
 };
 
 async function createServer(): Promise<FastifyInstance> {

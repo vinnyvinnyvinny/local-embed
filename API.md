@@ -3,6 +3,8 @@
 Base URL: `http://localhost:9877`  
 From another Docker container: `http://host.docker.internal:9877`
 
+Requests with an unrecognised `Host`, or from a web page on another site, get `403`. See "Network access" in the README.
+
 ---
 
 ## Workflow

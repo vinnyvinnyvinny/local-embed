@@ -105,6 +105,9 @@ Copy `.env.example` to `.env` and edit as needed, then run `docker compose up -d
 |----------|---------|-------------|
 | `HUGGING_FACE_HUB_TOKEN` | — | **Required for model download** |
 | `PORT` | `9877` | Service port (the host port with Docker) |
+| `BIND_ADDRESS` | `127.0.0.1` | Host address to listen on, with Docker |
+| `HOST` | `127.0.0.1` | The same, without Docker |
+| `ALLOWED_HOSTS` | — | Extra host names to accept, comma-separated |
 | `EMBED_MODEL` | `nomic-embed-text-v1.5` | Default model |
 | `EMBED_PREWARM` | `true` with Docker, else `false` | Load model at startup, if downloaded |
 | `EMBED_CACHE_DIR` | `~/.local-embed/models` | Model cache path; without Docker only |
@@ -126,13 +129,29 @@ Model files are preserved in `~/.local-embed/models/` across restarts and update
 
 ---
 
-## From another container
+## Network access
 
-If calling this service from another Docker container on the same host:
+There is no login. By default only this machine can connect, and web pages on other sites are refused.
 
+### From another container
+
+| Docker setup | What to do | URL |
+|---|---|---|
+| Docker Desktop | Nothing | `http://host.docker.internal:9877` |
+| Docker Engine on Linux | Uncomment `COMPOSE_FILE` in `.env` | `http://host.docker.internal:9877` |
+| Any | Attach the calling container to the `local-embed` network | `http://local-embed:9877` |
+
+On Docker Engine, the calling container also needs `--add-host host.docker.internal:host-gateway` (`extra_hosts` in Compose). If your bridge address isn't `172.17.0.1`, set `DOCKER_BRIDGE_IP` to the result of:
+
+```bash
+docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}'
 ```
-http://host.docker.internal:9877
-```
+
+A host firewall such as `ufw` may also need to allow containers to reach the port. The `local-embed` network avoids all of this.
+
+### From another device
+
+Set `BIND_ADDRESS=0.0.0.0` and leave `COMPOSE_FILE` commented out, as that address already covers the bridge. Anyone on your network can then use the service and delete models. To connect by name rather than IP address, add the name to `ALLOWED_HOSTS`.
 
 ---
 

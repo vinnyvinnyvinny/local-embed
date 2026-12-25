@@ -2,8 +2,9 @@ services:
   local-embed:
     build: .
     ports:
+      # Only this machine can connect, unless BIND_ADDRESS is changed.
       # PORT in .env changes the host port; the container always uses 9877.
-      - "${PORT:-9877}:9877"
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-9877}:9877"
     volumes:
       - ~/.local-embed/models:/data/models
     environment:
@@ -12,4 +13,10 @@ services:
       - EMBED_MODEL=${EMBED_MODEL:-nomic-embed-text-v1.5}
       - EMBED_PREWARM=${EMBED_PREWARM:-true}
       - EMBED_BATCH_LIMIT=${EMBED_BATCH_LIMIT:-512}
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-}
     restart: unless-stopped
+
+# A fixed name, so other containers can join and call http://local-embed:9877.
+networks:
+  default:
+    name: local-embed

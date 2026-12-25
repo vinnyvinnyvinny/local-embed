@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import { join, dirname } from 'path';
 import { loadConfig, Config } from './config.js';
 import { getHtml } from './ui.js';
+import { refusalReason } from './access.js';
 import {
   configureCacheDir,
   embedBatch,
@@ -42,6 +43,11 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
 
   const defaultModel = modelByName(config.defaultModel) ?? DEFAULT_MODEL;
   const server = Fastify({ logger: false });
+
+  server.addHook('onRequest', async (request, reply) => {
+    const reason = refusalReason(request.headers.host, request.headers.origin, config.allowedHosts);
+    if (reason) return reply.status(403).send({ error: reason });
+  });
 
   // ── GET / (browser test UI) ──────────────────────────────────────────────
   server.get('/', async (_request, reply) => {
