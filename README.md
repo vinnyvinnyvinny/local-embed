@@ -4,54 +4,38 @@ A containerised HTTP API for generating semantic text embeddings locally using [
 
 **Port:** 9877  
 **Model:** nomic-embed-text-v1.5 (768 dimensions, texts up to 4000 tokens by default)  
-**Requires:** Docker, a free HuggingFace account
+**Requires:** Docker
 
 ---
 
 ## Quick start
 
-### 1. HuggingFace setup (one-time)
-
-The model requires accepting Nomic's license before downloading:
-
-1. Create a free account at [huggingface.co](https://huggingface.co) if you don't have one
-2. Accept the license at [huggingface.co/nomic-ai/nomic-embed-text-v1.5](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5) → "Agree and access repository"
-3. Create a read-only access token at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)
-
-### 2. Configure your token
+### 1. Start the service
 
 ```bash
-cp .env.example .env
-# Open .env, uncomment HUGGING_FACE_HUB_TOKEN and set it to your token
-```
-
-### 3. Start the service
-
-```bash
+mkdir -p ~/.local-embed/models
 docker compose up -d
-docker compose logs -f   # watch for the download (~270MB, ~1 min on first start)
 ```
 
-The model caches at `~/.local-embed/models/` — subsequent starts are instant.
+The container runs as user 1000, which must be able to write to that folder. On Linux, if `id -u` shows a different number, set `CONTAINER_USER` in `.env` first (see [Configuration](#configuration)).
 
-### 4. Download the model
+### 2. Download the model (once, about 138 MB)
 
-Once the service is running, trigger the model download:
+Click **Download** in the browser UI at [http://localhost:9877](http://localhost:9877), or run:
 
 ```bash
 curl -X POST http://localhost:9877/models/nomic-embed-text-v1.5/pull
 ```
 
-Or click **Download** in the browser UI at [http://localhost:9877](http://localhost:9877).
-
-Poll until ready:
+Then check progress until `downloading` is `false`. If it failed, `download_error` says why:
 
 ```bash
-curl http://localhost:9877/health
-# → { "status": "ok", "model_loaded": true, ... }
+curl http://localhost:9877/models
 ```
 
-### 5. Generate an embedding
+The model is kept in `~/.local-embed/models/`, so this is only needed once. No Hugging Face account is needed.
+
+### 3. Generate an embedding
 
 ```bash
 curl -s -X POST http://localhost:9877/embed \
@@ -66,7 +50,7 @@ curl -s -X POST http://localhost:9877/embed \
 A test interface is available at [http://localhost:9877](http://localhost:9877). It lets you:
 
 - Check service and model status
-- Download/delete models
+- Download models
 - Generate embeddings with task and dimension controls
 - Compare two texts with cosine similarity
 
@@ -103,7 +87,8 @@ Copy `.env.example` to `.env` and edit as needed, then run `docker compose up -d
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `HUGGING_FACE_HUB_TOKEN` | — | **Required for model download** |
+| `HUGGING_FACE_HUB_TOKEN` | — | Optional; the model is public. Used for downloads if set, with Docker |
+| `CONTAINER_USER` | `1000:1000` | User and group the container runs as, with Docker: `id -u` and `id -g` |
 | `PORT` | `9877` | Service port (the host port with Docker) |
 | `BIND_ADDRESS` | `127.0.0.1` | Host address to listen on, with Docker |
 | `HOST` | `127.0.0.1` | The same, without Docker |
@@ -123,7 +108,7 @@ Copy `.env.example` to `.env` and edit as needed, then run `docker compose up -d
 # Stop
 docker compose down
 
-# Update (pull latest image, restart)
+# Update (rebuild and restart)
 docker compose up -d --build
 ```
 
@@ -170,6 +155,7 @@ npm install @vinnyvinnyvinny/local-embed
 ```typescript
 import { EmbeddingService } from '@vinnyvinnyvinny/local-embed';
 
+// The model must already be in ~/.local-embed/models (download it through the service).
 const svc = new EmbeddingService();
 await svc.load();
 

@@ -305,6 +305,20 @@ describe('POST /embed', () => {
     expect(res.json().error).toBe('too long');
   });
 
+  it.each([['model', 123], ['dimensions', 999], ['task', 'toString']])('both routes refuse a bad %s', async (field, value) => {
+    for (const [url, input] of [['/embed', { text: 'hi' }], ['/embed/batch', { texts: ['hi'] }], ['/embed/batch', { texts: [] }]] as const) {
+      expect((await inject(server, 'POST', url, { ...input, [field]: value })).statusCode).toBe(400);
+    }
+  });
+
+  it('only the batch route accepts empty texts and an empty list', async () => {
+    expect((await inject(server, 'POST', '/embed/batch', { texts: ['', 'hi'] })).json().count).toBe(2);
+    const none = (await inject(server, 'POST', '/embed/batch', { texts: [], dimensions: 128 })).json();
+    expect(none).toMatchObject({ embeddings: [], count: 0, dimensions: 128 });
+    expect((await inject(server, 'POST', '/embed', { text: ['', 'hi'] })).statusCode).toBe(400);
+    expect((await inject(server, 'POST', '/embed', { text: [] })).statusCode).toBe(400);
+  });
+
   it('returns 400 when batch exceeds the limit', async () => {
     const bigBatch = Array(513).fill('text');
     const res = await inject(server, 'POST', '/embed', { text: bigBatch });

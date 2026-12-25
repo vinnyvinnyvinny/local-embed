@@ -167,6 +167,7 @@ select:focus{outline:none;border-color:var(--primary)}
 <script>
 let lastResponse = null;
 let healthData = null;
+let modelList = [];
 
 function autoResize(el) {
   el.style.height = 'auto';
@@ -209,11 +210,15 @@ function applyHealth(h) {
     barText.textContent = (h.model || 'Model') + ' ready';
     barText.style.color = 'var(--success)';
   } else {
+    const model = modelList.find(m => m.is_default);
+    const [short, long] = model?.downloading ? ['Downloading…', 'Downloading ' + model.name + '…']
+      : model && !model.downloaded ? ['No model', 'Model not downloaded']
+      : ['Idle', 'Model will load on first use'];
     dot.className = 'dot warn';
-    text.textContent = 'Loading model…';
-    barIcon.textContent = '⏳';
-    barText.textContent = 'Loading ' + (h.model || 'model') + '…';
-    barText.style.color = 'var(--warning)';
+    text.textContent = short;
+    barIcon.textContent = '○';
+    barText.textContent = long;
+    barText.style.color = 'var(--text-muted)';
   }
 }
 
@@ -229,6 +234,8 @@ async function fetchModels() {
     const r = await fetch('/models');
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const models = await r.json();
+    modelList = models;
+    applyHealth(healthData);
     if (!models.length) { list.innerHTML = '<div style="color:var(--text-muted);font-size:13px">No models available.</div>'; return; }
     list.innerHTML = models.map(m => \`
       <div class="model-row" id="model-row-\${m.name}">
@@ -362,6 +369,7 @@ async function doCompare() {
     const pct = Math.max(0, Math.min(1, sim)) * 100;
 
     document.getElementById('simScore').textContent = 'Cosine similarity: ' + sim.toFixed(4);
+    document.getElementById('simScore').style.color = '';
     document.getElementById('simBar').style.width = pct.toFixed(1) + '%';
     document.getElementById('simLabel').textContent = pct.toFixed(1) + '% — ' + similarityLabel(sim);
     result.classList.remove('hidden');

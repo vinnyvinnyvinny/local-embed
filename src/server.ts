@@ -22,6 +22,7 @@ import {
   DEFAULT_MODEL,
   KNOWN_MODELS,
   SUPPORTED_DIMENSIONS,
+  TASK_PREFIXES,
   TextTooLongError,
   isModelDownloaded,
   modelByName,
@@ -46,6 +47,10 @@ function logRequest(request: FastifyRequest, reply: FastifyReply): void {
   const count = Array.isArray(texts) ? `, ${texts.length} texts` : '';
   const route = request.routeOptions.url ?? '(unknown path)';
   console.log(`[embed] ${request.method} ${route} ${reply.statusCode} in ${Math.round(reply.elapsedTime)}ms${count}`);
+}
+
+function isStrings(values: unknown[]): values is string[] {
+  return values.every(v => typeof v === 'string');
 }
 
 function sendServerError(reply: FastifyReply, message: string): FastifyReply {
@@ -122,49 +127,27 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
     return { status: 'deleted', model: model.name };
   });
 
-  // ── POST /embed ───────────────────────────────────────────────────────────
-  server.post('/embed', async (request, reply) => {
-    const body = request.body as {
-      text?: unknown;
-      task?: unknown;
-      model?: unknown;
-      dimensions?: unknown;
-    };
-
-    if (body == null || body.text === undefined || body.text === null) {
-      return reply.status(400).send({ error: 'Missing required field: text' });
-    }
-    const textInput = body.text;
-    if (typeof textInput !== 'string' && !Array.isArray(textInput)) {
-      return reply.status(400).send({ error: 'Field text must be a string or array of strings' });
-    }
-    const texts: string[] = Array.isArray(textInput) ? textInput : [textInput];
-    if (texts.length === 0) {
-      return reply.status(400).send({ error: 'Field text must not be empty' });
-    }
-    if (texts.some(t => typeof t !== 'string')) {
-      return reply.status(400).send({ error: 'All elements of text must be strings' });
-    }
-    if (texts.some(t => (t as string).length === 0)) {
-      return reply.status(400).send({ error: 'Field text must not be empty' });
-    }
-
-    const validTasks: TaskType[] = ['search_document', 'search_query', 'classification', 'clustering'];
-    const task: TaskType = (body.task as TaskType) ?? 'search_document';
-    if (!validTasks.includes(task)) {
+  // Everything the two embed routes share once each has read its own list of texts.
+  async function embedTexts(
+    reply: FastifyReply,
+    texts: string[],
+    options: { task?: unknown; model?: unknown; dimensions?: unknown },
+  ) {
+    const task = (options.task ?? 'search_document') as TaskType;
+    if (!Object.hasOwn(TASK_PREFIXES, String(task))) {
       return reply.status(400).send({
-        error: `Invalid task: ${String(body.task)}. Valid values: ${validTasks.join(', ')}`,
+        error: `Invalid task: ${String(task)}. Valid values: ${Object.keys(TASK_PREFIXES).join(', ')}`,
       });
     }
 
-    const modelName = typeof body.model === 'string' ? body.model : defaultModel.name;
-    const model = modelByName(modelName);
-    if (!model) return reply.status(400).send({ error: `Unknown model: ${modelName}` });
+    const modelName = options.model ?? defaultModel.name;
+    const model = modelByName(String(modelName));
+    if (!model) return reply.status(400).send({ error: `Unknown model: ${String(modelName)}` });
 
-    const reqDims = body.dimensions !== undefined ? Number(body.dimensions) : model.dimensions;
-    if (!(SUPPORTED_DIMENSIONS as readonly number[]).includes(reqDims)) {
+    const dimensions = options.dimensions !== undefined ? Number(options.dimensions) : model.dimensions;
+    if (!(SUPPORTED_DIMENSIONS as readonly number[]).includes(dimensions)) {
       return reply.status(400).send({
-        error: `Invalid dimensions: ${String(body.dimensions)}. Supported: ${SUPPORTED_DIMENSIONS.join(', ')}`,
+        error: `Invalid dimensions: ${String(options.dimensions)}. Supported: ${SUPPORTED_DIMENSIONS.join(', ')}`,
       });
     }
 
@@ -173,6 +156,7 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
         error: `Batch limit exceeded: ${texts.length} texts (max ${config.batchLimit})`,
       });
     }
+    if (texts.length === 0) return { embeddings: [], model: model.name, dimensions, count: 0 };
 
     if (!isModelDownloaded(model, config.cacheDir)) {
       return reply.status(503).send({
@@ -189,79 +173,43 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
     }
 
     try {
-      const embeddings = await embedBatch(texts, model, task, reqDims);
-      return { embeddings, model: model.name, dimensions: reqDims, count: embeddings.length };
+      const embeddings = await embedBatch(texts, model, task, dimensions);
+      return { embeddings, model: model.name, dimensions, count: embeddings.length };
     } catch (err) {
       if (err instanceof TextTooLongError) return reply.status(400).send({ error: err.message });
       const message = err instanceof Error ? err.message : String(err);
       return sendServerError(reply, `Inference error: ${message}`);
     }
+  }
+
+  // ── POST /embed ───────────────────────────────────────────────────────────
+  server.post('/embed', async (request, reply) => {
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    if (body.text === undefined || body.text === null) {
+      return reply.status(400).send({ error: 'Missing required field: text' });
+    }
+    const texts: unknown[] = Array.isArray(body.text) ? body.text : [body.text];
+    if (!isStrings(texts)) {
+      return reply.status(400).send({ error: 'Field text must be a string or array of strings' });
+    }
+    if (texts.length === 0 || texts.includes('')) {
+      return reply.status(400).send({ error: 'Field text must not be empty' });
+    }
+    return embedTexts(reply, texts, body);
   });
 
   // ── POST /embed/batch ────────────────────────────────────────────────────
+  // Unlike /embed, this accepts empty texts and an empty list: clients send whole
+  // sets of files here, and one empty file shouldn't fail the rest.
   server.post('/embed/batch', async (request, reply) => {
-    const body = request.body as {
-      texts?: unknown;
-      task?: unknown;
-      model?: unknown;
-      dimensions?: unknown;
-    };
-
-    if (!body || !Array.isArray(body.texts)) {
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    if (!Array.isArray(body.texts)) {
       return reply.status(400).send({ error: 'Missing or invalid field: texts (must be an array)' });
     }
-    if (body.texts.some((t: unknown) => typeof t !== 'string')) {
+    if (!isStrings(body.texts)) {
       return reply.status(400).send({ error: 'All elements of texts must be strings' });
     }
-
-    const modelName = typeof body.model === 'string' ? body.model : defaultModel.name;
-    const model = modelByName(modelName);
-    if (!model) return reply.status(400).send({ error: `Unknown model: ${modelName}` });
-
-    if (body.texts.length === 0) {
-      return { embeddings: [], model: model.name, dimensions: model.dimensions, count: 0 };
-    }
-    if (body.texts.length > config.batchLimit) {
-      return reply.status(400).send({
-        error: `Batch limit exceeded: ${body.texts.length} texts (max ${config.batchLimit})`,
-      });
-    }
-
-    const validTasks: TaskType[] = ['search_document', 'search_query', 'classification', 'clustering'];
-    const task: TaskType = (body.task as TaskType) ?? 'search_document';
-    if (!validTasks.includes(task)) {
-      return reply.status(400).send({ error: `Invalid task: ${String(body.task)}` });
-    }
-
-    const reqDims = body.dimensions !== undefined ? Number(body.dimensions) : model.dimensions;
-    if (!(SUPPORTED_DIMENSIONS as readonly number[]).includes(reqDims)) {
-      return reply.status(400).send({
-        error: `Invalid dimensions: ${String(body.dimensions)}. Supported: ${SUPPORTED_DIMENSIONS.join(', ')}`,
-      });
-    }
-
-    if (!isModelDownloaded(model, config.cacheDir)) {
-      return reply.status(503).send({
-        error: `Model ${model.name} is not downloaded. Run POST /models/${model.name}/pull first.`,
-        model_not_downloaded: true,
-      });
-    }
-
-    try {
-      await withTimeout(ensureLoaded(model), LOAD_TIMEOUT_MS, 'Model load timed out after 5 minutes');
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return sendServerError(reply, `Model load failed. If this keeps happening, download it again with POST /models/${model.name}/pull. Details: ${message}`);
-    }
-
-    try {
-      const embeddings = await embedBatch(body.texts as string[], model, task, reqDims);
-      return { embeddings, model: model.name, dimensions: reqDims, count: embeddings.length };
-    } catch (err) {
-      if (err instanceof TextTooLongError) return reply.status(400).send({ error: err.message });
-      const message = err instanceof Error ? err.message : String(err);
-      return sendServerError(reply, `Inference error: ${message}`);
-    }
+    return embedTexts(reply, body.texts, body);
   });
 
   return server;

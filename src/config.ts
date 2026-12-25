@@ -1,7 +1,7 @@
 import { cosmiconfig } from 'cosmiconfig';
 import { homedir } from 'os';
 import { join } from 'path';
-import { DEFAULT_MAX_TOKENS, DEFAULT_MODEL } from './models.js';
+import { DEFAULT_MAX_TOKENS, DEFAULT_MODEL, KNOWN_MODELS, modelByName } from './models.js';
 
 export interface Config {
   port: number;
@@ -16,29 +16,42 @@ export interface Config {
 
 const DEFAULT_CACHE_DIR = join(homedir(), '.local-embed', 'models');
 
-export async function loadConfig(): Promise<Config> {
-  let file: Partial<Config> = {};
-  try {
-    const explorer = cosmiconfig('embed');
-    const result = await explorer.search();
-    file = (result?.config as Partial<Config>) ?? {};
-  } catch {
-    // No config file found — use defaults.
+function wholeNumber(name: string, value: unknown, max = Number.MAX_SAFE_INTEGER): number {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > max) {
+    const range = max === Number.MAX_SAFE_INTEGER ? 'above 0' : `from 1 to ${max}`;
+    throw new Error(`${name} must be a whole number ${range}, not "${String(value)}"`);
   }
+  return n;
+}
 
-  const maxTokens = Number(process.env['EMBED_MAX_TOKENS'] ?? file.maxTokens ?? DEFAULT_MAX_TOKENS);
-  if (!Number.isInteger(maxTokens) || maxTokens < 1) {
-    throw new Error('EMBED_MAX_TOKENS must be a whole number above 0');
+function trueOrFalse(name: string, value: unknown): boolean {
+  const text = String(value);
+  if (text !== 'true' && text !== 'false') throw new Error(`${name} must be true or false, not "${text}"`);
+  return text === 'true';
+}
+
+function knownModel(name: string): string {
+  if (!modelByName(name)) {
+    throw new Error(`EMBED_MODEL "${name}" is not available. Choose from: ${KNOWN_MODELS.map(m => m.name).join(', ')}`);
   }
+  return name;
+}
+
+/** Throws if a setting is invalid, so a mistake stops the service instead of being ignored. */
+export async function loadConfig(): Promise<Config> {
+  const result = await cosmiconfig('embed').search();
+  const file = (result?.config as Partial<Config> | undefined) ?? {};
+  const env = process.env;
 
   return {
-    port: Number(process.env['PORT'] ?? file.port ?? 9877),
-    host: process.env['HOST'] ?? file.host ?? '127.0.0.1',
-    defaultModel: process.env['EMBED_MODEL'] ?? file.defaultModel ?? DEFAULT_MODEL.name,
-    cacheDir: process.env['EMBED_CACHE_DIR'] ?? file.cacheDir ?? DEFAULT_CACHE_DIR,
-    prewarm: (process.env['EMBED_PREWARM'] ?? String(file.prewarm ?? 'false')) === 'true',
-    batchLimit: Number(process.env['EMBED_BATCH_LIMIT'] ?? file.batchLimit ?? 512),
-    maxTokens,
-    allowedHosts: process.env['ALLOWED_HOSTS']?.split(',').map(h => h.trim()).filter(Boolean) ?? file.allowedHosts ?? [],
+    port: wholeNumber('PORT', env['PORT'] ?? file.port ?? 9877, 65535),
+    host: env['HOST'] ?? file.host ?? '127.0.0.1',
+    defaultModel: knownModel(env['EMBED_MODEL'] ?? file.defaultModel ?? DEFAULT_MODEL.name),
+    cacheDir: env['EMBED_CACHE_DIR'] ?? file.cacheDir ?? DEFAULT_CACHE_DIR,
+    prewarm: trueOrFalse('EMBED_PREWARM', env['EMBED_PREWARM'] ?? file.prewarm ?? false),
+    batchLimit: wholeNumber('EMBED_BATCH_LIMIT', env['EMBED_BATCH_LIMIT'] ?? file.batchLimit ?? 512),
+    maxTokens: wholeNumber('EMBED_MAX_TOKENS', env['EMBED_MAX_TOKENS'] ?? file.maxTokens ?? DEFAULT_MAX_TOKENS),
+    allowedHosts: env['ALLOWED_HOSTS']?.split(',').map(h => h.trim()).filter(Boolean) ?? file.allowedHosts ?? [],
   };
 }

@@ -12,8 +12,8 @@ Requests with an unrecognised `Host`, or from a web page on another site, get `4
 Models must be downloaded before use. On first run:
 
 1. `GET /models` — check what's available and whether it's downloaded
-2. `POST /models/nomic-embed-text-v1.5/pull` — download the model (~270MB)
-3. Poll `GET /health` until `model_loaded: true`
+2. `POST /models/nomic-embed-text-v1.5/pull` — download the model (~138 MB)
+3. Poll `GET /models` until `downloading` is `false`, then check `download_error`
 4. `POST /embed` — generate embeddings
 
 ---
@@ -33,7 +33,7 @@ Returns service and model status.
 }
 ```
 
-`model_loaded: false` means the model is downloaded but not yet loaded into memory (loads on first embed request).
+`model_loaded: false` means the model isn't in memory. If it is downloaded, it loads on the first embed request; `GET /models` shows whether it is. `model` is `null` until then.
 
 ---
 
@@ -46,7 +46,7 @@ Lists all available models.
   {
     "name": "nomic-embed-text-v1.5",
     "xenova_id": "nomic-ai/nomic-embed-text-v1.5",
-    "size_mb": 270,
+    "size_mb": 138,
     "max_tokens": 4000,
     "dimensions": 768,
     "matryoshka_dimensions": [64, 128, 256, 512, 768],
@@ -153,6 +153,7 @@ Texts are embedded one at a time, so a text gets the same vector whether it is s
 **Errors:**
 - `400` — missing/invalid `text`, unknown `model`, unsupported `dimensions`, invalid `task`, batch too large, text over the token limit
 - `503` with `model_not_downloaded: true` — model not yet downloaded; call `POST /models/:name/pull` first
+- `413` — request body over 1 MB; send fewer texts at a time
 - `500` — model load timeout or inference error
 
 ---
@@ -169,7 +170,7 @@ Alias for `POST /embed` with array input, using `texts` (plural) instead of `tex
 }
 ```
 
-Response shape is identical to `/embed`.
+Response shape is identical to `/embed`. Unlike `/embed`, it accepts empty texts and an empty list.
 
 ---
 

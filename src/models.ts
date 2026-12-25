@@ -33,7 +33,7 @@ export const KNOWN_MODELS: EmbedModel[] = [
   {
     name: 'nomic-embed-text-v1.5',
     xenova_id: 'nomic-ai/nomic-embed-text-v1.5',
-    size_mb: 270,
+    size_mb: 138,
     max_tokens: 8192,
     dimensions: 768,
     matryoshka_dimensions: [64, 128, 256, 512, 768],

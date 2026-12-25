@@ -5,6 +5,8 @@ services:
       # Only this machine can connect, unless BIND_ADDRESS is changed.
       # PORT in .env changes the host port; the container always uses 9877.
       - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-9877}:9877"
+    # Must be able to write to the models folder below.
+    user: "${CONTAINER_USER:-1000:1000}"
     volumes:
       - ~/.local-embed/models:/data/models
     environment:

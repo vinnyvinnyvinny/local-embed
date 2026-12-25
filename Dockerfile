@@ -4,6 +4,13 @@ COPY package.json pnpm-lock.yaml ./
 RUN npm install -g pnpm@9 && pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build
+# Keep only what runs: no development tools, no other platforms' engine files, and
+# no browser engine (Node uses the copy built into the main library).
+RUN rm -rf node_modules && pnpm install --prod --frozen-lockfile \
+  && cd node_modules/.pnpm \
+  && rm -rf onnxruntime-web@*/node_modules/onnxruntime-web/dist \
+  && cd onnxruntime-node@*/node_modules/onnxruntime-node/bin/napi-v* \
+  && find . -mindepth 2 -maxdepth 2 ! -path "./linux/$(node -p process.arch)" -exec rm -rf {} +
 
 FROM node:22-slim
 WORKDIR /app
@@ -15,6 +22,10 @@ ENV PORT=9877
 ENV HOST=0.0.0.0
 ENV EMBED_CACHE_DIR=/data/models
 ENV EMBED_PREWARM=false
+
+# Run as the unprivileged "node" user (uid 1000).
+RUN mkdir -p /data/models && chown -R node:node /data
+USER node
 
 VOLUME ["/data/models"]
 EXPOSE 9877
