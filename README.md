@@ -3,7 +3,7 @@
 A containerised HTTP API for generating semantic text embeddings locally using [nomic-embed-text-v1.5](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5). No cloud calls, no per-request costs — runs entirely on your machine.
 
 **Port:** 9877  
-**Model:** nomic-embed-text-v1.5 (768 dimensions, up to 8192 tokens)  
+**Model:** nomic-embed-text-v1.5 (768 dimensions, texts up to 4000 tokens by default)  
 **Requires:** Docker, a free HuggingFace account
 
 ---
@@ -112,6 +112,8 @@ Copy `.env.example` to `.env` and edit as needed, then run `docker compose up -d
 | `EMBED_PREWARM` | `true` with Docker, else `false` | Load model at startup, if downloaded |
 | `EMBED_CACHE_DIR` | `~/.local-embed/models` | Model cache path; without Docker only |
 | `EMBED_BATCH_LIMIT` | `512` | Max texts per request |
+| `EMBED_MAX_TOKENS` | `4000` | Longest text accepted, in tokens; raising it needs more memory |
+| `EMBED_MEMORY_LIMIT` | `4g` | Memory limit, with Docker |
 
 ---
 

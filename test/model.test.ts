@@ -28,6 +28,10 @@ describe.skipIf(!downloaded)('real model', () => {
     }
   }, 60_000);
 
+  it('refuses a text over the token limit', async () => {
+    await expect(embed('database '.repeat(4000), DEFAULT_MODEL)).rejects.toThrow(/400\d tokens \(max 4000\)/);
+  }, 60_000);
+
   it('scores a matching document above an unrelated one', async () => {
     const [match, other] = await embedBatch(TEXTS, DEFAULT_MODEL);
     const query = await embed('how do I change my login password', DEFAULT_MODEL, 'search_query');

@@ -47,7 +47,7 @@ Lists all available models.
     "name": "nomic-embed-text-v1.5",
     "xenova_id": "nomic-ai/nomic-embed-text-v1.5",
     "size_mb": 270,
-    "max_tokens": 8192,
+    "max_tokens": 4000,
     "dimensions": 768,
     "matryoshka_dimensions": [64, 128, 256, 512, 768],
     "downloaded": true,
@@ -142,10 +142,12 @@ Use matching tasks: embed documents with `search_document`, embed queries with `
 
 Default batch limit: 512 texts per request.
 
+Default text limit: 4000 tokens each (`EMBED_MAX_TOKENS`). If any text is longer, the whole request is refused with `400`.
+
 Texts are embedded one at a time, so a text gets the same vector whether it is sent alone or in a batch.
 
 **Errors:**
-- `400` — missing/invalid `text`, unknown `model`, unsupported `dimensions`, invalid `task`, batch too large
+- `400` — missing/invalid `text`, unknown `model`, unsupported `dimensions`, invalid `task`, batch too large, text over the token limit
 - `503` with `model_not_downloaded: true` — model not yet downloaded; call `POST /models/:name/pull` first
 - `500` — model load timeout or inference error
 

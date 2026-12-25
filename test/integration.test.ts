@@ -20,6 +20,7 @@ vi.mock('../src/embedder.js', () => {
 
   return {
     configureCacheDir: vi.fn(),
+    configureMaxTokens: vi.fn(),
     isLoaded: vi.fn().mockReturnValue(false),
     getLoadedModelName: vi.fn().mockReturnValue(null),
     isDownloadInProgress: vi.fn().mockReturnValue(false),
@@ -56,6 +57,7 @@ const TEST_CONFIG = {
   cacheDir: '/tmp/test-embed-cache',
   prewarm: false,
   batchLimit: 512,
+  maxTokens: 4000,
   allowedHosts: [],
 };
 
@@ -285,6 +287,13 @@ describe('POST /embed', () => {
     expect(res.statusCode).toBe(503);
     const body = res.json();
     expect(body.model_not_downloaded).toBe(true);
+  });
+
+  it.each([['/embed', { text: 'hi' }], ['/embed/batch', { texts: ['hi'] }]])('%s returns 400 when a text is too long', async (url, body) => {
+    vi.mocked(embedderModule.embedBatch).mockRejectedValueOnce(new modelsModule.TextTooLongError('too long'));
+    const res = await inject(server, 'POST', url, body);
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('too long');
   });
 
   it('returns 400 when batch exceeds the limit', async () => {

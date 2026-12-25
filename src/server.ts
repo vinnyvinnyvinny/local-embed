@@ -7,6 +7,7 @@ import { getHtml } from './ui.js';
 import { refusalReason } from './access.js';
 import {
   configureCacheDir,
+  configureMaxTokens,
   embedBatch,
   ensureLoaded,
   isDownloadInProgress,
@@ -19,6 +20,7 @@ import {
   DEFAULT_MODEL,
   KNOWN_MODELS,
   SUPPORTED_DIMENSIONS,
+  TextTooLongError,
   isModelDownloaded,
   modelByName,
 } from './models.js';
@@ -40,6 +42,7 @@ const LOAD_TIMEOUT_MS = 5 * 60 * 1000;
 export async function buildServer(configOverride?: Partial<Config>): Promise<FastifyInstance> {
   const config: Config = { ...(await loadConfig()), ...configOverride };
   configureCacheDir(config.cacheDir);
+  configureMaxTokens(config.maxTokens);
 
   const defaultModel = modelByName(config.defaultModel) ?? DEFAULT_MODEL;
   const server = Fastify({ logger: false });
@@ -69,7 +72,7 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
       name: m.name,
       xenova_id: m.xenova_id,
       size_mb: m.size_mb,
-      max_tokens: m.max_tokens,
+      max_tokens: Math.min(m.max_tokens, config.maxTokens),
       dimensions: m.dimensions,
       matryoshka_dimensions: m.matryoshka_dimensions,
       downloaded: isModelDownloaded(m, config.cacheDir),
@@ -169,6 +172,7 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
       const embeddings = await embedBatch(texts, model, task, reqDims);
       return { embeddings, model: model.name, dimensions: reqDims, count: embeddings.length };
     } catch (err) {
+      if (err instanceof TextTooLongError) return reply.status(400).send({ error: err.message });
       const message = err instanceof Error ? err.message : String(err);
       return reply.status(500).send({ error: `Inference error: ${message}` });
     }
@@ -234,6 +238,7 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
       const embeddings = await embedBatch(body.texts as string[], model, task, reqDims);
       return { embeddings, model: model.name, dimensions: reqDims, count: embeddings.length };
     } catch (err) {
+      if (err instanceof TextTooLongError) return reply.status(400).send({ error: err.message });
       const message = err instanceof Error ? err.message : String(err);
       return reply.status(500).send({ error: `Inference error: ${message}` });
     }

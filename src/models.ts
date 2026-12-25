@@ -10,6 +10,12 @@ export const TASK_PREFIXES: Record<TaskType, string> = {
   clustering: 'clustering: ',
 };
 
+// Memory use climbs steeply with length: about 2.3 GB for a 4,000-token text. The
+// model itself takes 8,192, which needed over 8 GB when last measured.
+export const DEFAULT_MAX_TOKENS = 4000;
+
+export class TextTooLongError extends Error {}
+
 export const SUPPORTED_DIMENSIONS = [64, 128, 256, 512, 768] as const;
 export type SupportedDimensions = typeof SUPPORTED_DIMENSIONS[number];
 

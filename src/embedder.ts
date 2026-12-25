@@ -1,14 +1,27 @@
 import { Mutex } from 'async-mutex';
 import { rm } from 'fs/promises';
 import { join } from 'path';
-import { EmbedModel, TaskType, TASK_PREFIXES, isModelDownloaded, truncateAndNormalize } from './models.js';
+import {
+  DEFAULT_MAX_TOKENS,
+  EmbedModel,
+  TaskType,
+  TASK_PREFIXES,
+  TextTooLongError,
+  isModelDownloaded,
+  truncateAndNormalize,
+} from './models.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Pipeline = any;
 
 // The 8-bit model (onnx/model_quantized.onnx). The library's default is the much
 // larger full-precision one, whose vectors differ from those already stored.
-const MODEL_DTYPE = 'q8';
+const MODEL_OPTIONS = {
+  dtype: 'q8',
+  // Give memory back after each text. The engine otherwise keeps it for reuse, and
+  // a few long texts of different lengths can build up past the container's limit.
+  session_options: { enableCpuMemArena: false },
+} as const;
 
 let loadedPipe: Pipeline | null = null;
 let loadedModelName: string | null = null;
@@ -20,6 +33,12 @@ let _cacheDir: string | undefined;
 
 export function configureCacheDir(dir: string): void {
   _cacheDir = dir;
+}
+
+let _maxTokens = DEFAULT_MAX_TOKENS;
+
+export function configureMaxTokens(maxTokens: number): void {
+  _maxTokens = maxTokens;
 }
 
 export function getCacheDir(): string | undefined {
@@ -59,7 +78,7 @@ export function startDownload(model: EmbedModel): void {
     const hfToken = process.env.HUGGING_FACE_HUB_TOKEN ?? process.env.HF_TOKEN;
     if (hfToken) (env as Record<string, unknown>).auth_token = hfToken;
     console.log(`[embedder] Downloading ${model.xenova_id} …`);
-    const p = await pipeline('feature-extraction', model.xenova_id, { cache_dir: dir, dtype: MODEL_DTYPE });
+    const p = await pipeline('feature-extraction', model.xenova_id, { cache_dir: dir, ...MODEL_OPTIONS });
     // Hold it in memory so the first embed after pull doesn't re-load.
     if (!loadedPipe) {
       loadedPipe = p;
@@ -111,13 +130,24 @@ export async function ensureLoaded(model: EmbedModel): Promise<Pipeline> {
       if (hfToken) (env as Record<string, unknown>).auth_token = hfToken;
 
       console.log(`[embedder] Loading ${model.xenova_id} …`);
-      loadedPipe = await pipeline('feature-extraction', model.xenova_id, { cache_dir: _cacheDir, dtype: MODEL_DTYPE });
+      loadedPipe = await pipeline('feature-extraction', model.xenova_id, { cache_dir: _cacheDir, ...MODEL_OPTIONS });
       loadedModelName = model.name;
       console.log('[embedder] Model ready');
       return loadedPipe;
     } catch (err) {
       loadError = err instanceof Error ? err : new Error(String(err));
       throw loadError;
+    }
+  });
+}
+
+// Checks every text before any is embedded, so a refused request costs little.
+function assertWithinLimit(p: Pipeline, texts: string[], model: EmbedModel, task: TaskType): void {
+  const limit = Math.min(_maxTokens, model.max_tokens);
+  texts.forEach((text, i) => {
+    const tokens: number = p.tokenizer.encode(TASK_PREFIXES[task] + text).length;
+    if (tokens > limit) {
+      throw new TextTooLongError(`Text at index ${i} is too long: ${tokens} tokens (max ${limit})`);
     }
   });
 }
@@ -134,7 +164,9 @@ export async function embed(
   task: TaskType = 'search_document',
   dimensions: number = model.dimensions,
 ): Promise<number[]> {
-  return embedWith(await ensureLoaded(model), text, task, dimensions);
+  const p = await ensureLoaded(model);
+  assertWithinLimit(p, [text], model, task);
+  return embedWith(p, text, task, dimensions);
 }
 
 // Texts go through the model one at a time on purpose. The quantized model picks
@@ -147,6 +179,7 @@ export async function embedBatch(
   dimensions: number = model.dimensions,
 ): Promise<number[][]> {
   const p = await ensureLoaded(model);
+  assertWithinLimit(p, texts, model, task);
   const results: number[][] = [];
   for (const text of texts) {
     results.push(await embedWith(p, text, task, dimensions));
