@@ -5,3 +5,6 @@ dist
 .git
 test
 *.md
+.github
+scripts
+docker-compose*.yml

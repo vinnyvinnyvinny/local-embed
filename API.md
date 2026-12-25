@@ -205,20 +205,3 @@ The model supports truncated embeddings via Matryoshka Representation Learning. 
 | 64 | Minimal storage |
 
 Always use the same dimension value when comparing embeddings.
-
----
-
-## npm / programmatic use
-
-```typescript
-import { EmbeddingService } from '@vinnyvinnyvinny/local-embed';
-
-const svc = new EmbeddingService();
-await svc.load();
-
-const result = await svc.embed(['hello world', 'goodbye world'], {
-  task: 'search_document',
-  dimensions: 768,
-});
-// result.embeddings: number[][]
-```

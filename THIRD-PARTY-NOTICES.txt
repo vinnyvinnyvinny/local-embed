@@ -1,0 +1,31 @@
+Third-party notices for the local-embed Docker image
+====================================================
+
+The image contains third-party packages, each under its own licence. Most
+include their licence text in their folder under /app/node_modules. These do
+not, so they are listed here:
+
+ONNX Runtime (onnxruntime-node, onnxruntime-common, onnxruntime-web)
+  MIT License. Copyright (c) Microsoft Corporation.
+  https://github.com/microsoft/onnxruntime
+
+abstract-logging
+  MIT License. https://github.com/jsumners/abstract-logging
+
+guid-typescript
+  ISC License. https://github.com/NicolasDeveloper/guid-typescript
+
+libvips and the libraries it includes (@img/sharp-libvips-*)
+  LGPL-3.0-or-later, and other licences listed at the address below. Used
+  unmodified, as separate shared library files that can be replaced.
+  Source and build scripts: https://github.com/lovell/sharp-libvips
+  Licence text in the image: /usr/share/common-licenses/LGPL-3
+
+The base image (Node.js on Debian) is covered by the licences in
+/usr/share/doc and /usr/local/LICENSE.
+
+The MIT License text is in the LICENSE file beside this one.
+
+The embedding model is not part of the image. It is downloaded separately:
+nomic-embed-text-v1.5, by Nomic AI, Apache License 2.0
+  https://huggingface.co/nomic-ai/nomic-embed-text-v1.5

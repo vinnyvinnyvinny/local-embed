@@ -1,0 +1,16 @@
+# For working on the code. Builds from this folder, and uses its own name, port,
+# network and models, so it can run beside an installed copy:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+name: local-embed-dev
+
+services:
+  local-embed:
+    image: local-embed:dev
+    build: .
+    ports: !override
+      - "127.0.0.1:${DEV_PORT:-9878}:9877"
+    restart: "no"
+
+networks:
+  default:
+    name: local-embed-dev

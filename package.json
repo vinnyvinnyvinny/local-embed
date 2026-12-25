@@ -2,6 +2,13 @@
   "name": "@vinnyvinnyvinny/local-embed",
   "version": "1.0.0",
   "description": "Local embedding service — nomic-embed-text-v1.5 via ONNX",
+  "private": true,
+  "license": "MIT",
+  "author": "Vineet Jobanputra",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vinnyvinnyvinny/local-embed.git"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

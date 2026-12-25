@@ -12,12 +12,14 @@ A containerised HTTP API for generating semantic text embeddings locally using [
 
 ### 1. Start the service
 
+In a new folder:
+
 ```bash
-mkdir -p ~/.local-embed/models
+curl -fO https://raw.githubusercontent.com/vinnyvinnyvinny/local-embed/v1.0.0/docker-compose.yml
 docker compose up -d
 ```
 
-The container runs as user 1000, which must be able to write to that folder. On Linux, if `id -u` shows a different number, set `CONTAINER_USER` in `.env` first (see [Configuration](#configuration)).
+To change any [settings](#configuration), also download [.env.example](.env.example) and save it as `.env`.
 
 ### 2. Download the model (once, about 138 MB)
 
@@ -33,7 +35,7 @@ Then check progress until `downloading` is `false`. If it failed, `download_erro
 curl http://localhost:9877/models
 ```
 
-The model is kept in `~/.local-embed/models/`, so this is only needed once. No Hugging Face account is needed.
+The model is kept in a Docker volume, so this is only needed once. No Hugging Face account is needed.
 
 ### 3. Generate an embedding
 
@@ -88,7 +90,6 @@ Copy `.env.example` to `.env` and edit as needed, then run `docker compose up -d
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `HUGGING_FACE_HUB_TOKEN` | — | Optional; the model is public. Used for downloads if set, with Docker |
-| `CONTAINER_USER` | `1000:1000` | User and group the container runs as, with Docker: `id -u` and `id -g` |
 | `PORT` | `9877` | Service port (the host port with Docker) |
 | `BIND_ADDRESS` | `127.0.0.1` | Host address to listen on, with Docker |
 | `HOST` | `127.0.0.1` | The same, without Docker |
@@ -102,21 +103,21 @@ Copy `.env.example` to `.env` and edit as needed, then run `docker compose up -d
 
 ---
 
-## Stopping and updating
+## Running it
 
 ```bash
-# Stop
-docker compose down
-
-# Update (rebuild and restart)
-docker compose up -d --build
+docker compose ps        # is it healthy?
+docker compose logs -t   # errors, refused requests, and requests over 2 seconds
+docker compose down      # stop; the model is kept
 ```
 
-Stopping waits up to 25 seconds for active requests to finish.
+The text you embed is never logged. Stopping waits up to 25 seconds for active requests to finish.
 
-`docker compose ps` shows whether the service is healthy. `docker compose logs -t` shows errors, refused requests and requests that took over 2 seconds. The text you embed is never logged.
+## Updating
 
-Model files are preserved in `~/.local-embed/models/` across restarts and updates.
+`docker-compose.yml` names an exact version, so nothing changes until you choose to update. **A new version can produce slightly different embeddings.** If you store embeddings, don't mix old and new: the [changelog](CHANGELOG.md) says when they need regenerating.
+
+To update, download `docker-compose.yml` from the new version's tag, as in step 1, and run `docker compose up -d`.
 
 ---
 
@@ -129,7 +130,7 @@ There is no login. By default only this machine can connect, and web pages on ot
 | Docker setup | What to do | URL |
 |---|---|---|
 | Docker Desktop | Nothing | `http://host.docker.internal:9877` |
-| Docker Engine on Linux | Uncomment `COMPOSE_FILE` in `.env` | `http://host.docker.internal:9877` |
+| Docker Engine on Linux | Download [docker-compose.linux.yml](docker-compose.linux.yml) next to `docker-compose.yml`, then uncomment `COMPOSE_FILE` in `.env` | `http://host.docker.internal:9877` |
 | Any | Attach the calling container to the `local-embed` network | `http://local-embed:9877` |
 
 On Docker Engine, the calling container also needs `--add-host host.docker.internal:host-gateway` (`extra_hosts` in Compose). If your bridge address isn't `172.17.0.1`, set `DOCKER_BRIDGE_IP` to the result of:
@@ -146,19 +147,38 @@ Set `BIND_ADDRESS=0.0.0.0` and leave `COMPOSE_FILE` commented out, as that addre
 
 ---
 
-## Programmatic use (Node.js)
+## Development
+
+Needs Node.js 22 and pnpm 9.
 
 ```bash
-npm install @vinnyvinnyvinny/local-embed
+pnpm install
+pnpm test
 ```
 
-```typescript
-import { EmbeddingService } from '@vinnyvinnyvinny/local-embed';
+Tests that need the real model are skipped unless it is in `~/.local-embed/models`, or the folder named by `EMBED_CACHE_DIR`.
 
-// The model must already be in ~/.local-embed/models (download it through the service).
-const svc = new EmbeddingService();
-await svc.load();
+To run your changes in Docker beside an installed copy, on port 9878:
 
-const result = await svc.embed(['hello world'], { task: 'search_document' });
-// result.embeddings: number[][]
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 ```
+
+To check whether a change affects embeddings, compare two running copies on the same machine:
+
+```bash
+node scripts/compare-embeddings.mjs http://localhost:9877 http://localhost:9878
+```
+
+### Releasing
+
+1. Set the new version in `package.json`, `docker-compose.yml` and the README's download link, and describe it in `CHANGELOG.md`, including whether embeddings change.
+2. Once that is on `main` and its checks pass, push a matching tag such as `v1.0.1`.
+
+GitHub then tests the image on Intel/AMD and ARM, and publishes it only if both pass.
+
+---
+
+## Licence
+
+[MIT](LICENSE). The model, [nomic-embed-text-v1.5](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5), is downloaded separately under its own licence (Apache 2.0). The Docker image also contains third-party packages under their own licences; see [the notices](THIRD-PARTY-NOTICES.txt).

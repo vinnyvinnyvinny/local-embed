@@ -13,7 +13,10 @@ RUN rm -rf node_modules && pnpm install --prod --frozen-lockfile \
   && find . -mindepth 2 -maxdepth 2 ! -path "./linux/$(node -p process.arch)" -exec rm -rf {} +
 
 FROM node:22-slim
+LABEL org.opencontainers.image.source=https://github.com/vinnyvinnyvinny/local-embed \
+      org.opencontainers.image.licenses=MIT
 WORKDIR /app
+COPY LICENSE THIRD-PARTY-NOTICES.txt ./
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
