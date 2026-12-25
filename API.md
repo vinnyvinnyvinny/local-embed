@@ -140,6 +140,8 @@ Use matching tasks: embed documents with `search_document`, embed queries with `
 
 Default batch limit: 512 texts per request.
 
+Texts are embedded one at a time, so a text gets the same vector whether it is sent alone or in a batch.
+
 **Errors:**
 - `400` — missing/invalid `text`, unknown `model`, unsupported `dimensions`, invalid `task`, batch too large
 - `503` with `model_not_downloaded: true` — model not yet downloaded; call `POST /models/:name/pull` first

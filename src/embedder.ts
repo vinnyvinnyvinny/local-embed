@@ -118,19 +118,24 @@ export async function ensureLoaded(model: EmbedModel): Promise<Pipeline> {
   });
 }
 
+async function embedWith(p: Pipeline, text: string, task: TaskType, dimensions: number): Promise<number[]> {
+  const output = await p(TASK_PREFIXES[task] + text, { pooling: 'mean', normalize: false });
+  const fullVec = Array.from(output.data as Float32Array) as number[];
+  return truncateAndNormalize(fullVec, dimensions);
+}
+
 export async function embed(
   text: string,
   model: EmbedModel,
   task: TaskType = 'search_document',
   dimensions: number = model.dimensions,
 ): Promise<number[]> {
-  const p = await ensureLoaded(model);
-  const prefixed = TASK_PREFIXES[task] + text;
-  const output = await p(prefixed, { pooling: 'mean', normalize: false });
-  const fullVec = Array.from(output.data as Float32Array) as number[];
-  return truncateAndNormalize(fullVec, dimensions);
+  return embedWith(await ensureLoaded(model), text, task, dimensions);
 }
 
+// Texts go through the model one at a time on purpose. The quantized model picks
+// its rounding from everything in the batch, so batching changes a text's vector
+// depending on its neighbours. On CPU, batching isn't faster either.
 export async function embedBatch(
   texts: string[],
   model: EmbedModel,
@@ -138,18 +143,11 @@ export async function embedBatch(
   dimensions: number = model.dimensions,
 ): Promise<number[][]> {
   const p = await ensureLoaded(model);
-  const prefixed = texts.map(t => TASK_PREFIXES[task] + t);
-  const output = await p(prefixed, { pooling: 'mean', normalize: false });
-
-  // Always read full model dimensions from the output, then truncate.
-  const fullDims = model.dimensions;
-  const data = Array.from(output.data as Float32Array) as number[];
-
   const results: number[][] = [];
-  for (let i = 0; i < texts.length; i++) {
-    const fullVec = data.slice(i * fullDims, (i + 1) * fullDims);
-    results.push(truncateAndNormalize(fullVec, dimensions));
+  for (const text of texts) {
+    results.push(await embedWith(p, text, task, dimensions));
+    // Inference blocks the event loop; let other requests in between texts.
+    await new Promise<void>(resolve => setImmediate(resolve));
   }
-
   return results;
 }
