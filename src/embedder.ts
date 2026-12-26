@@ -72,6 +72,8 @@ export function isDownloaded(model: EmbedModel): boolean {
 }
 
 async function createPipeline(model: EmbedModel, allowDownload: boolean): Promise<Pipeline> {
+  // ONNX Runtime otherwise sends usage events to Microsoft. It must be told before it loads.
+  process.env['ORT_DISABLE_TELEMETRY'] = '1';
   const { pipeline, env } = await import('@huggingface/transformers');
   if (_cacheDir) env.cacheDir = _cacheDir;
   env.allowLocalModels = true;

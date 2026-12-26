@@ -111,7 +111,7 @@ docker compose logs -t   # errors, refused requests, and requests over 2 seconds
 docker compose down      # stop; the model is kept
 ```
 
-The text you embed is never logged. Stopping waits up to 25 seconds for active requests to finish.
+The text you embed is never logged. ONNX Runtime, which runs the model, can send usage data to Microsoft; the service turns that off. Stopping waits up to 25 seconds for active requests to finish.
 
 ## Updating
 

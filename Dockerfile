@@ -25,6 +25,8 @@ ENV PORT=9877
 ENV HOST=0.0.0.0
 ENV EMBED_CACHE_DIR=/data/models
 ENV EMBED_PREWARM=false
+# Stops ONNX Runtime sending usage events to Microsoft.
+ENV ORT_DISABLE_TELEMETRY=1
 
 # Run as the unprivileged "node" user (uid 1000).
 RUN mkdir -p /data/models && chown -R node:node /data
