@@ -37,6 +37,8 @@ curl http://localhost:9877/models
 
 The model is kept in a Docker volume, so this is only needed once. No Hugging Face account is needed.
 
+To skip this step, set `EMBED_AUTO_DOWNLOAD=true` in `.env` before starting. The service then downloads the model by itself, and `model_ready` in `GET /health` becomes `true` once it has arrived.
+
 ### 3. Generate an embedding
 
 ```bash
@@ -64,6 +66,7 @@ A test interface is available at [http://localhost:9877](http://localhost:9877).
 |----------|--------|-------------|
 | `/health` | GET | Service and model status |
 | `/models` | GET | List available models |
+| `/v1/embeddings` | POST | Embeddings, for apps written for OpenAI. See [below](#apps-written-for-openai) |
 | `/models/:name/pull` | POST | Download a model |
 | `/models/:name` | DELETE | Remove a downloaded model |
 | `/embed` | POST | Embed one or more texts |
@@ -83,6 +86,21 @@ Embeddings are L2-normalised. Cosine similarity = dot product between two vector
 
 ---
 
+## Apps written for OpenAI
+
+Apps that use OpenAI's embeddings API can use this service instead. In the app's settings, set:
+
+| Setting | Value |
+|---------|-------|
+| Base URL | `http://localhost:9877/v1`, or the address in [Network access](#network-access) if the app runs in a container |
+| API key | Anything. It is ignored |
+| Model | `nomic-embed-text-v1.5`. OpenAI's names, such as `text-embedding-3-small`, also mean the default model |
+| Dimensions | `768`, or a smaller size from the table above |
+
+Embeddings from OpenAI and from this service can't be compared, so embed everything again when you switch. Searches work best if the app can also [say which texts are queries](API.md#post-v1embeddings).
+
+---
+
 ## Configuration
 
 Copy `.env.example` to `.env` and edit as needed, then run `docker compose up -d` to apply:
@@ -96,6 +114,7 @@ Copy `.env.example` to `.env` and edit as needed, then run `docker compose up -d
 | `ALLOWED_HOSTS` | — | Extra host names to accept, comma-separated |
 | `EMBED_MODEL` | `nomic-embed-text-v1.5` | Default model |
 | `EMBED_PREWARM` | `true` with Docker, else `false` | Load model at startup, if downloaded |
+| `EMBED_AUTO_DOWNLOAD` | `false` | Download the default model at startup, if it isn't there yet |
 | `EMBED_CACHE_DIR` | `~/.local-embed/models` | Model cache path; without Docker only |
 | `EMBED_BATCH_LIMIT` | `512` | Max texts per request |
 | `EMBED_MAX_TOKENS` | `4000` | Longest text accepted, in tokens; raising it needs more memory |

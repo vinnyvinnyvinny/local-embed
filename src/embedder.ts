@@ -114,14 +114,15 @@ function errorMessage(err: unknown): string {
   return err.cause instanceof Error ? `${err.message} (${err.cause.message})` : err.message;
 }
 
-// Trigger a background download; does not block the caller.
-export function startDownload(model: EmbedModel): void {
+// Trigger a background download. The result settles once it has finished or failed,
+// and never rejects: getDownloadError() says what went wrong.
+export async function startDownload(model: EmbedModel): Promise<void> {
   if (downloadInProgress.has(model.name)) return;
   downloadInProgress.add(model.name);
   downloadErrors.delete(model.name);
   console.log(`[embedder] Downloading ${model.xenova_id} …`);
 
-  downloadAndLoad(model).then(pipe => {
+  await downloadAndLoad(model).then(pipe => {
     console.log(`[embedder] ${model.xenova_id} downloaded`);
     // Hold it in memory so the first embed after pull doesn't re-load.
     if (!loadedPipe) {
@@ -170,11 +171,19 @@ export async function ensureLoaded(model: EmbedModel): Promise<Pipeline> {
   });
 }
 
+const tokensIn = (p: Pipeline, text: string, task: TaskType): number => p.tokenizer.encode(TASK_PREFIXES[task] + text).length;
+
+/** How many tokens the model reads for these texts, including the task's prefix. */
+export async function countTokens(texts: string[], model: EmbedModel, task: TaskType): Promise<number> {
+  const p = await ensureLoaded(model);
+  return texts.reduce((sum, text) => sum + tokensIn(p, text, task), 0);
+}
+
 // Checks every text before any is embedded, so a refused request costs little.
 function assertWithinLimit(p: Pipeline, texts: string[], model: EmbedModel, task: TaskType): void {
   const limit = Math.min(_maxTokens, model.max_tokens);
   texts.forEach((text, i) => {
-    const tokens: number = p.tokenizer.encode(TASK_PREFIXES[task] + text).length;
+    const tokens = tokensIn(p, text, task);
     if (tokens > limit) {
       throw new TextTooLongError(`Text at index ${i} is too long: ${tokens} tokens (max ${limit})`);
     }

@@ -2,6 +2,14 @@
 
 Every entry says whether embeddings change. If they do, regenerate any you have stored.
 
+## Unreleased
+
+- Apps written for OpenAI's embeddings API can use this service, through `POST /v1/embeddings` and `GET /v1/models`. See [the API reference](API.md#post-v1embeddings).
+- `EMBED_AUTO_DOWNLOAD=true` downloads the default model at startup. If that fails, it is tried again, less and less often. With Docker, download the new `docker-compose.yml` to use it.
+- `GET /health` says whether the default model is downloaded, in `model_ready`.
+
+**Embeddings:** unchanged.
+
 ## 1.1.0
 
 - The service now turns off ONNX Runtime's usage reporting to Microsoft itself. In 1.0.0 it was already off, but only because another library happened to do it.

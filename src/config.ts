@@ -9,6 +9,8 @@ export interface Config {
   defaultModel: string;
   cacheDir: string;
   prewarm: boolean;
+  /** Whether to download the default model at startup, if it isn't there. */
+  autoDownload: boolean;
   batchLimit: number;
   maxTokens: number;
   allowedHosts: string[];
@@ -50,6 +52,7 @@ export async function loadConfig(): Promise<Config> {
     defaultModel: knownModel(env['EMBED_MODEL'] ?? file.defaultModel ?? DEFAULT_MODEL.name),
     cacheDir: env['EMBED_CACHE_DIR'] ?? file.cacheDir ?? DEFAULT_CACHE_DIR,
     prewarm: trueOrFalse('EMBED_PREWARM', env['EMBED_PREWARM'] ?? file.prewarm ?? false),
+    autoDownload: trueOrFalse('EMBED_AUTO_DOWNLOAD', env['EMBED_AUTO_DOWNLOAD'] ?? file.autoDownload ?? false),
     batchLimit: wholeNumber('EMBED_BATCH_LIMIT', env['EMBED_BATCH_LIMIT'] ?? file.batchLimit ?? 512),
     maxTokens: wholeNumber('EMBED_MAX_TOKENS', env['EMBED_MAX_TOKENS'] ?? file.maxTokens ?? DEFAULT_MAX_TOKENS),
     allowedHosts: env['ALLOWED_HOSTS']?.split(',').map(h => h.trim()).filter(Boolean) ?? file.allowedHosts ?? [],

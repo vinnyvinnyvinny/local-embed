@@ -1,14 +1,17 @@
-import Fastify, { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import Fastify, { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { join, dirname } from 'path';
 import { loadConfig, Config } from './config.js';
 import { getHtml } from './ui.js';
 import { refusalReason } from './access.js';
+import { downloadUntilReady } from './auto-download.js';
 import { withTimeout } from './timeouts.js';
+import { RequestError, fromOpenAi, openAiModels, toOpenAi, toOpenAiError } from './openai.js';
 import {
   configureCacheDir,
   configureMaxTokens,
+  countTokens,
   embedBatch,
   ensureLoaded,
   getDownloadError,
@@ -42,8 +45,8 @@ const SHUTDOWN_LIMIT_MS = 25_000;
 // are described only by route, status, time and number of texts.
 function logRequest(request: FastifyRequest, reply: FastifyReply): void {
   if (reply.statusCode < 400 && reply.elapsedTime < SLOW_REQUEST_MS) return;
-  const body = request.body as { text?: unknown; texts?: unknown } | null | undefined;
-  const texts = body?.texts ?? body?.text;
+  const body = request.body as { text?: unknown; texts?: unknown; input?: unknown } | null | undefined;
+  const texts = body?.texts ?? body?.text ?? body?.input;
   const count = Array.isArray(texts) ? `, ${texts.length} texts` : '';
   const route = request.routeOptions.url ?? '(unknown path)';
   console.log(`[embed] ${request.method} ${route} ${reply.statusCode} in ${Math.round(reply.elapsedTime)}ms${count}`);
@@ -53,9 +56,15 @@ function isStrings(values: unknown[]): values is string[] {
   return values.every(v => typeof v === 'string');
 }
 
-function sendServerError(reply: FastifyReply, message: string): FastifyReply {
+function serverError(code: string, message: string): RequestError {
   console.error(`[embed] ${message}`);
-  return reply.status(500).send({ error: message });
+  return new RequestError(500, code, message);
+}
+
+/** Errors under /v1 have the shape OpenAI's libraries expect. */
+function sendError(request: FastifyRequest, reply: FastifyReply, { status, code, message }: RequestError): FastifyReply {
+  if (request.url.startsWith('/v1/')) return reply.status(status).send(toOpenAiError(status, code, message));
+  return reply.status(status).send({ error: message, ...(code === 'model_not_downloaded' && { model_not_downloaded: true }) });
 }
 
 export async function buildServer(configOverride?: Partial<Config>): Promise<FastifyInstance> {
@@ -68,7 +77,17 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
 
   server.addHook('onRequest', async (request, reply) => {
     const reason = refusalReason(request.headers.host, request.headers.origin, config.allowedHosts);
-    if (reason) return reply.status(403).send({ error: reason });
+    if (reason) return sendError(request, reply, new RequestError(403, 'forbidden', reason));
+  });
+
+  server.setErrorHandler((err: FastifyError | RequestError, request, reply) => {
+    if (err instanceof RequestError) return sendError(request, reply, err);
+    if (!request.url.startsWith('/v1/')) return reply.send(err); // Fastify's usual answer
+    // Fastify's own refusals, such as for a body that is not JSON.
+    if (err.statusCode && err.statusCode < 500) {
+      return sendError(request, reply, new RequestError(err.statusCode, 'invalid_request', err.message));
+    }
+    return sendError(request, reply, serverError('internal_error', err.message));
   });
 
   server.addHook('onResponse', async (request, reply) => logRequest(request, reply));
@@ -85,6 +104,7 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
     version: VERSION,
     model: getLoadedModelName(),
     model_loaded: isLoaded(),
+    model_ready: isModelDownloaded(defaultModel, config.cacheDir),
   }));
 
   // ── GET /models ──────────────────────────────────────────────────────────
@@ -110,7 +130,7 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
     if (isDownloadInProgress(model.name)) {
       return reply.status(409).send({ error: `Download already in progress for ${model.name}` });
     }
-    startDownload(model);
+    void startDownload(model);
     return reply.status(202).send({ status: 'accepted', model: model.name });
   });
 
@@ -127,59 +147,53 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
     return { status: 'deleted', model: model.name };
   });
 
-  // Everything the two embed routes share once each has read its own list of texts.
-  async function embedTexts(
-    reply: FastifyReply,
-    texts: string[],
-    options: { task?: unknown; model?: unknown; dimensions?: unknown },
-  ) {
+  // Everything the embed routes share once each has read its own list of texts.
+  async function embedTexts(texts: string[], options: { task?: unknown; model?: unknown; dimensions?: unknown }) {
     const task = (options.task ?? 'search_document') as TaskType;
     if (!Object.hasOwn(TASK_PREFIXES, String(task))) {
-      return reply.status(400).send({
-        error: `Invalid task: ${String(task)}. Valid values: ${Object.keys(TASK_PREFIXES).join(', ')}`,
-      });
+      throw new RequestError(400, 'invalid_parameter',
+        `Invalid task: ${String(task)}. Valid values: ${Object.keys(TASK_PREFIXES).join(', ')}`);
     }
 
     const modelName = options.model ?? defaultModel.name;
     const model = modelByName(String(modelName));
-    if (!model) return reply.status(400).send({ error: `Unknown model: ${String(modelName)}` });
+    if (!model) throw new RequestError(400, 'unknown_model', `Unknown model: ${String(modelName)}`);
 
     const dimensions = options.dimensions !== undefined ? Number(options.dimensions) : model.dimensions;
     if (!(SUPPORTED_DIMENSIONS as readonly number[]).includes(dimensions)) {
-      return reply.status(400).send({
-        error: `Invalid dimensions: ${String(options.dimensions)}. Supported: ${SUPPORTED_DIMENSIONS.join(', ')}`,
-      });
+      throw new RequestError(400, 'unsupported_dimensions',
+        `Invalid dimensions: ${String(options.dimensions)}. Supported: ${SUPPORTED_DIMENSIONS.join(', ')}`);
     }
 
     if (texts.length > config.batchLimit) {
-      return reply.status(400).send({
-        error: `Batch limit exceeded: ${texts.length} texts (max ${config.batchLimit})`,
-      });
+      throw new RequestError(400, 'too_many_texts', `Batch limit exceeded: ${texts.length} texts (max ${config.batchLimit})`);
     }
-    if (texts.length === 0) return { embeddings: [], model: model.name, dimensions, count: 0 };
+    if (texts.length === 0) return { embeddings: [], model, task, dimensions };
 
     if (!isModelDownloaded(model, config.cacheDir)) {
-      return reply.status(503).send({
-        error: `Model ${model.name} is not downloaded. Run POST /models/${model.name}/pull first.`,
-        model_not_downloaded: true,
-      });
+      throw new RequestError(503, 'model_not_downloaded',
+        `Model ${model.name} is not downloaded. Run POST /models/${model.name}/pull first.`);
     }
 
     try {
       await withTimeout(ensureLoaded(model), LOAD_TIMEOUT_MS, 'Model load timed out after 5 minutes');
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      return sendServerError(reply, `Model load failed. If this keeps happening, download it again with POST /models/${model.name}/pull. Details: ${message}`);
+      throw serverError('model_load_failed', `Model load failed. If this keeps happening, download it again with POST /models/${model.name}/pull. Details: ${message}`);
     }
 
     try {
-      const embeddings = await embedBatch(texts, model, task, dimensions);
-      return { embeddings, model: model.name, dimensions, count: embeddings.length };
+      return { embeddings: await embedBatch(texts, model, task, dimensions), model, task, dimensions };
     } catch (err) {
-      if (err instanceof TextTooLongError) return reply.status(400).send({ error: err.message });
+      if (err instanceof TextTooLongError) throw new RequestError(400, 'text_too_long', err.message);
       const message = err instanceof Error ? err.message : String(err);
-      return sendServerError(reply, `Inference error: ${message}`);
+      throw serverError('embedding_failed', `Inference error: ${message}`);
     }
+  }
+
+  async function answer(texts: string[], options: Record<string, unknown>) {
+    const { embeddings, model, dimensions } = await embedTexts(texts, options);
+    return { embeddings, model: model.name, dimensions, count: embeddings.length };
   }
 
   // ── POST /embed ───────────────────────────────────────────────────────────
@@ -195,7 +209,7 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
     if (texts.length === 0 || texts.includes('')) {
       return reply.status(400).send({ error: 'Field text must not be empty' });
     }
-    return embedTexts(reply, texts, body);
+    return answer(texts, body);
   });
 
   // ── POST /embed/batch ────────────────────────────────────────────────────
@@ -209,8 +223,17 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
     if (!isStrings(body.texts)) {
       return reply.status(400).send({ error: 'All elements of texts must be strings' });
     }
-    return embedTexts(reply, body.texts, body);
+    return answer(body.texts, body);
   });
+
+  // ── POST /v1/embeddings, GET /v1/models (for apps written for OpenAI) ─────
+  server.post('/v1/embeddings', async request => {
+    const { texts, encoding, ...options } = fromOpenAi(request.body, defaultModel.name);
+    const { embeddings, model, task } = await embedTexts(texts, options);
+    return toOpenAi(embeddings, model.name, encoding, await countTokens(texts, model, task));
+  });
+
+  server.get('/v1/models', async () => openAiModels());
 
   return server;
 }
@@ -255,6 +278,9 @@ export async function startServer(): Promise<void> {
     ensureLoaded(defaultModel).catch((err: unknown) => {
       console.error('[embed] Prewarm failed:', err instanceof Error ? err.message : err);
     });
+  }
+  if (config.autoDownload) {
+    void downloadUntilReady(() => isModelDownloaded(defaultModel, config.cacheDir), () => startDownload(defaultModel));
   }
 }
 

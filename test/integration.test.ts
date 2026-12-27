@@ -57,6 +57,7 @@ const TEST_CONFIG = {
   defaultModel: 'nomic-embed-text-v1.5',
   cacheDir: '/tmp/test-embed-cache',
   prewarm: false,
+  autoDownload: false,
   batchLimit: 512,
   maxTokens: 4000,
   allowedHosts: [],
@@ -109,6 +110,12 @@ describe('GET /health', () => {
     const body = (await inject(server, 'GET', '/health')).json();
     expect('model' in body).toBe(true);
     expect('model_loaded' in body).toBe(true);
+  });
+
+  it('says whether the default model is downloaded', async () => {
+    expect((await inject(server, 'GET', '/health')).json().model_ready).toBe(true);
+    vi.mocked(modelsModule.isModelDownloaded).mockReturnValueOnce(false);
+    expect((await inject(server, 'GET', '/health')).json()).toMatchObject({ status: 'ok', model_ready: false });
   });
 });
 
