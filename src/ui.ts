@@ -1,3 +1,5 @@
+import { KEY_FORM } from './key.js';
+
 export function getHtml(): string {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -81,7 +83,7 @@ select:focus{outline:none;border-color:var(--primary)}
 @media(max-width:520px){.two-col{grid-template-columns:1fr}.options-row{flex-wrap:wrap}}
 </style>
 </head>
-<body>
+<body>${KEY_FORM}
 <div class="wrap">
   <header>
     <div class="header-left">

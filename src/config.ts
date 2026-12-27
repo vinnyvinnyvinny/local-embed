@@ -1,6 +1,7 @@
 import { cosmiconfig } from 'cosmiconfig';
 import { homedir } from 'os';
 import { join } from 'path';
+import { readKey } from './key.js';
 import { DEFAULT_MAX_TOKENS, DEFAULT_MODEL, KNOWN_MODELS, modelByName } from './models.js';
 
 export interface Config {
@@ -14,6 +15,8 @@ export interface Config {
   batchLimit: number;
   maxTokens: number;
   allowedHosts: string[];
+  /** If set, every request except for the page and /health needs it. Only read from the environment. */
+  apiKey: string | null;
 }
 
 const DEFAULT_CACHE_DIR = join(homedir(), '.local-embed', 'models');
@@ -56,5 +59,6 @@ export async function loadConfig(): Promise<Config> {
     batchLimit: wholeNumber('EMBED_BATCH_LIMIT', env['EMBED_BATCH_LIMIT'] ?? file.batchLimit ?? 512),
     maxTokens: wholeNumber('EMBED_MAX_TOKENS', env['EMBED_MAX_TOKENS'] ?? file.maxTokens ?? DEFAULT_MAX_TOKENS),
     allowedHosts: env['ALLOWED_HOSTS']?.split(',').map(h => h.trim()).filter(Boolean) ?? file.allowedHosts ?? [],
+    apiKey: readKey('API_KEY', env['API_KEY']),
   };
 }

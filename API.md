@@ -5,6 +5,8 @@ From another Docker container: `http://host.docker.internal:9877`
 
 Requests with an unrecognised `Host`, or from a web page on another site, get `403`. See "Network access" in the README.
 
+If the service has an `API_KEY`, send it with every request except `GET /` and `GET /health`, as `Authorization: Bearer YOUR_KEY`. Otherwise the answer is `401`.
+
 ---
 
 ## Workflow
@@ -27,7 +29,7 @@ Returns service and model status.
 ```json
 {
   "status": "ok",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "model": "nomic-embed-text-v1.5",
   "model_loaded": true,
   "model_ready": true
@@ -179,7 +181,7 @@ Response shape is identical to `/embed`. Unlike `/embed`, it accepts empty texts
 
 ### POST /v1/embeddings
 
-Accepts the same request as OpenAI's embeddings API, for apps and libraries written for it. Set their base URL to `http://localhost:9877/v1`. They may insist on an API key: any will do, as it is ignored.
+Accepts the same request as OpenAI's embeddings API, for apps and libraries written for it. Set their base URL to `http://localhost:9877/v1`. They may insist on an API key: any will do, unless the service has an `API_KEY`.
 
 ```python
 from openai import OpenAI

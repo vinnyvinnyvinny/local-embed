@@ -15,7 +15,7 @@ A containerised HTTP API for generating semantic text embeddings locally using [
 In a new folder:
 
 ```bash
-curl -fO https://raw.githubusercontent.com/vinnyvinnyvinny/local-embed/v1.2.0/docker-compose.yml
+curl -fO https://raw.githubusercontent.com/vinnyvinnyvinny/local-embed/v1.3.0/docker-compose.yml
 docker compose up -d
 ```
 
@@ -93,7 +93,7 @@ Apps that use OpenAI's embeddings API can use this service instead. In the app's
 | Setting | Value |
 |---------|-------|
 | Base URL | `http://localhost:9877/v1`, or the address in [Network access](#network-access) if the app runs in a container |
-| API key | Anything. It is ignored |
+| API key | Anything, unless you [set one](#api-key) |
 | Model | `nomic-embed-text-v1.5`. OpenAI's names, such as `text-embedding-3-small`, also mean the default model |
 | Dimensions | `768`, or a smaller size from the table above |
 
@@ -112,6 +112,7 @@ Copy `.env.example` to `.env` and edit as needed, then run `docker compose up -d
 | `BIND_ADDRESS` | `127.0.0.1` | Host address to listen on, with Docker |
 | `HOST` | `127.0.0.1` | The same, without Docker |
 | `ALLOWED_HOSTS` | — | Extra host names to accept, comma-separated |
+| `API_KEY` | — | A key that every request must send. See [API key](#api-key) |
 | `EMBED_MODEL` | `nomic-embed-text-v1.5` | Default model |
 | `EMBED_PREWARM` | `true` with Docker, else `false` | Load model at startup, if downloaded |
 | `EMBED_AUTO_DOWNLOAD` | `false` | Download the default model at startup, if it isn't there yet |
@@ -142,7 +143,29 @@ To update, download `docker-compose.yml` from the new version's tag, as in step 
 
 ## Network access
 
-There is no login. By default only this machine can connect, and web pages on other sites are refused.
+By default only this machine can connect, no key is needed, and web pages on other sites are refused.
+
+### API key
+
+To let in only apps that know a key, make one:
+
+```bash
+openssl rand -hex 32
+```
+
+Put it in `.env` as `API_KEY=...` and run `docker compose up -d`. Then send it with every request:
+
+```bash
+curl http://localhost:9877/models -H "Authorization: Bearer YOUR_KEY"
+```
+
+Apps written for OpenAI send it this way already: put it in their API key setting. The browser page asks for it, and forgets it when you close the tab. To check that it is on, the same command without the header should answer `401`.
+
+- `GET /health` and the page itself stay open, so that Docker and apps can see the service is running. Neither shows your data or the key.
+- There is one key for everything: whoever has it can do anything the service can.
+- **The key isn't encrypted on its way,** and nor is anything else. Beyond this computer, use a network you trust, or put a proxy with HTTPS in front.
+
+The `embed` command reads the same setting.
 
 ### From another container
 
