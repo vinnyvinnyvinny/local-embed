@@ -29,11 +29,14 @@ Returns service and model status.
   "status": "ok",
   "version": "1.1.0",
   "model": "nomic-embed-text-v1.5",
-  "model_loaded": true
+  "model_loaded": true,
+  "model_ready": true
 }
 ```
 
 `model_loaded: false` means the model isn't in memory. If it is downloaded, it loads on the first embed request; `GET /models` shows whether it is. `model` is `null` until then.
+
+`model_ready` says whether the default model is downloaded, so an app can wait for it. With `EMBED_AUTO_DOWNLOAD=true` that happens by itself. `status` is `ok` either way.
 
 ---
 
@@ -171,6 +174,67 @@ Alias for `POST /embed` with array input, using `texts` (plural) instead of `tex
 ```
 
 Response shape is identical to `/embed`. Unlike `/embed`, it accepts empty texts and an empty list.
+
+---
+
+### POST /v1/embeddings
+
+Accepts the same request as OpenAI's embeddings API, for apps and libraries written for it. Set their base URL to `http://localhost:9877/v1`. They may insist on an API key: any will do, as it is ignored.
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:9877/v1", api_key="unused")
+response = client.embeddings.create(
+    model="nomic-embed-text-v1.5",
+    input="How do I reset my password?",
+    extra_body={"task": "search_query"},
+)
+vector = response.data[0].embedding
+```
+
+| Field | Notes |
+|-------|-------|
+| `input` | A string or array of strings, none empty. The limits are the same as for `/embed`. OpenAI's token numbers are refused |
+| `model` | A name from `GET /models`. Names starting with `text-embedding-` mean the default model |
+| `dimensions` | `64`, `128`, `256`, `512` or `768` (default) |
+| `encoding_format` | `float` (default) or `base64` |
+| `task` | Not part of OpenAI's API. A task type from `/embed`; `search_document` if left out. Use `search_query` for the query side of a search. In OpenAI's Python library, pass it in `extra_body` |
+| `user` | Ignored |
+
+If an app can't send `task`, its queries are embedded as documents. Searches still work, but may be less accurate.
+
+LangChain's `OpenAIEmbeddings` sends token numbers unless you set `check_embedding_ctx_length=False`. It also sends up to 1000 texts at a time, so set `chunk_size` to 512 or less.
+
+Response `200`:
+
+```json
+{
+  "object": "list",
+  "data": [{ "object": "embedding", "index": 0, "embedding": [0.0231, -0.1452, ...] }],
+  "model": "nomic-embed-text-v1.5",
+  "usage": { "prompt_tokens": 12, "total_tokens": 12 }
+}
+```
+
+Under `/v1`, errors have OpenAI's shape:
+
+```json
+{ "error": { "message": "Unknown model: other. Choose from: nomic-embed-text-v1.5", "type": "invalid_request_error", "param": null, "code": "unknown_model" } }
+```
+
+| Status | `code` |
+|--------|--------|
+| `400` | `missing_input`, `invalid_parameter`, `tokens_not_supported`, `unsupported_dimensions`, `too_many_texts`, `text_too_long`, `invalid_request` |
+| `403` | `forbidden` |
+| `404` | `unknown_model` |
+| `413` | `invalid_request` |
+| `500` | `model_load_failed`, `embedding_failed`, `internal_error` |
+| `503` | `model_not_downloaded` |
+
+### GET /v1/models
+
+Lists the models in OpenAI's format. `GET /models` says more, including whether each is downloaded.
 
 ---
 
