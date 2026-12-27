@@ -5,6 +5,7 @@ import { join, dirname } from 'path';
 import { loadConfig, Config } from './config.js';
 import { getHtml } from './ui.js';
 import { refusalReason } from './access.js';
+import { keyRefusal } from './key.js';
 import { downloadUntilReady } from './auto-download.js';
 import { withTimeout } from './timeouts.js';
 import { RequestError, fromOpenAi, openAiModels, toOpenAi, toOpenAiError } from './openai.js';
@@ -78,6 +79,8 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
   server.addHook('onRequest', async (request, reply) => {
     const reason = refusalReason(request.headers.host, request.headers.origin, config.allowedHosts);
     if (reason) return sendError(request, reply, new RequestError(403, 'forbidden', reason));
+    const needsKey = keyRefusal(config.apiKey, request.routeOptions.url, request.headers.authorization);
+    if (needsKey) return sendError(request, reply.header('www-authenticate', 'Bearer'), new RequestError(401, 'invalid_api_key', needsKey));
   });
 
   server.setErrorHandler((err: FastifyError | RequestError, request, reply) => {

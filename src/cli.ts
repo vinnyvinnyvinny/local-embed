@@ -11,6 +11,8 @@ const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf-
 
 const program = new Command();
 
+const withKey = ({ apiKey }: { apiKey: string | null }): Record<string, string> => (apiKey ? { authorization: `Bearer ${apiKey}` } : {});
+
 program
   .name('embed')
   .description('Local Embedding Service CLI')
@@ -54,7 +56,7 @@ program
     const config = await loadConfig();
     const url = `http://127.0.0.1:${config.port}/models`;
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { headers: withKey(config) });
       const data = await res.json() as Array<{ name: string; downloaded: boolean; is_default: boolean; size_mb: number }>;
       if (!res.ok) {
         console.error('Error fetching models:', JSON.stringify(data));
@@ -81,7 +83,7 @@ program
     // Trigger pull
     let res: Response;
     try {
-      res = await fetch(`${baseUrl}/models/${modelName}/pull`, { method: 'POST' });
+      res = await fetch(`${baseUrl}/models/${modelName}/pull`, { method: 'POST', headers: withKey(config) });
     } catch {
       console.error(`Service unreachable at ${baseUrl}`);
       process.exit(1);
@@ -107,7 +109,7 @@ program
     while (Date.now() - start < TIMEOUT_MS) {
       await new Promise(r => setTimeout(r, 2000));
       try {
-        const modelsRes = await fetch(`${baseUrl}/models`);
+        const modelsRes = await fetch(`${baseUrl}/models`, { headers: withKey(config) });
         const models = await modelsRes.json() as Array<{
           name: string; downloaded: boolean; downloading: boolean; download_error: string | null;
         }>;
@@ -140,7 +142,7 @@ program
     try {
       const res = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...withKey(config) },
         body: JSON.stringify({ text, task: opts.task, dimensions: Number(opts.dimensions) }),
       });
       const data = await res.json() as unknown;

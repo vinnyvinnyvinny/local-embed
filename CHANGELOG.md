@@ -2,6 +2,12 @@
 
 Every entry says whether embeddings change. If they do, regenerate any you have stored.
 
+## 1.3.0
+
+- An optional API key. Set `API_KEY`, and every request except `GET /health` and the browser page must send it, in the header OpenAI's libraries use. The page asks for it. With Docker, download the new `docker-compose.yml`: older ones don't pass the key on, so the service would stay open.
+
+**Embeddings:** unchanged.
+
 ## 1.2.0
 
 - Apps written for OpenAI's embeddings API can use this service, through `POST /v1/embeddings` and `GET /v1/models`. See [the API reference](API.md#post-v1embeddings).
