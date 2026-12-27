@@ -2,7 +2,7 @@
 
 Every entry says whether embeddings change. If they do, regenerate any you have stored.
 
-## Unreleased
+## 1.2.0
 
 - Apps written for OpenAI's embeddings API can use this service, through `POST /v1/embeddings` and `GET /v1/models`. See [the API reference](API.md#post-v1embeddings).
 - `EMBED_AUTO_DOWNLOAD=true` downloads the default model at startup. If that fails, it is tried again, less and less often. With Docker, download the new `docker-compose.yml` to use it.

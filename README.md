@@ -15,7 +15,7 @@ A containerised HTTP API for generating semantic text embeddings locally using [
 In a new folder:
 
 ```bash
-curl -fO https://raw.githubusercontent.com/vinnyvinnyvinny/local-embed/v1.1.0/docker-compose.yml
+curl -fO https://raw.githubusercontent.com/vinnyvinnyvinny/local-embed/v1.2.0/docker-compose.yml
 docker compose up -d
 ```
 

@@ -27,7 +27,7 @@ Returns service and model status.
 ```json
 {
   "status": "ok",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "model": "nomic-embed-text-v1.5",
   "model_loaded": true,
   "model_ready": true
