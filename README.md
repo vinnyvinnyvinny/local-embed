@@ -115,6 +115,7 @@ Copy `.env.example` to `.env` and edit as needed, then run `docker compose up -d
 | `HOST` | `127.0.0.1` | The same, without Docker |
 | `ALLOWED_HOSTS` | — | Extra host names to accept, comma-separated |
 | `API_KEY` | — | A key that every request must send. See [API key](#api-key) |
+| `READ_API_KEY` | — | A second key that can't change anything. See [Read-only key](#read-only-key) |
 | `EMBED_MODEL` | `nomic-embed-text-v1.5` | Default model |
 | `EMBED_PREWARM` | `true` with Docker, else `false` | Load model at startup, if downloaded |
 | `EMBED_AUTO_DOWNLOAD` | `false` | Download the default model at startup, if it isn't there yet |
@@ -164,10 +165,17 @@ curl http://localhost:9877/models -H "Authorization: Bearer YOUR_KEY"
 Apps written for OpenAI send it this way already: put it in their API key setting. The browser page asks for it, and forgets it when you close the tab. To check that it is on, the same command without the header should answer `401`.
 
 - `GET /health` and the page itself stay open, so that Docker and apps can see the service is running. Neither shows your data or the key.
-- There is one key for everything: whoever has it can do anything the service can.
+- Whoever has this key can do anything the service can. For apps that only need to use it, there is a [read-only key](#read-only-key).
 - **The key isn't encrypted on its way,** and nor is anything else. Beyond this computer, use a network you trust, or put a proxy with HTTPS in front.
 
 The `embed` command reads the same setting.
+
+### Read-only key
+
+An app or person that only uses the service can have a key that can't change it. Make another key, and put it in `.env` as `READ_API_KEY=...`, beside `API_KEY`. Then give them this key instead.
+
+- It can make embeddings, and see which models there are. It can't download or delete a model: those answer `403`, with the code `read_only_key`. The browser page works with it, and hides what it can't do.
+- It needs `API_KEY` too, and must be different. Otherwise the service refuses to start.
 
 ### From another container
 
