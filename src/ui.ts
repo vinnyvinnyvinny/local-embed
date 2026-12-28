@@ -1,4 +1,5 @@
 import { KEY_FORM } from './key.js';
+import { READ_ONLY_PAGE } from './read-only-page.js';
 
 export function getHtml(): string {
   return `<!DOCTYPE html>
@@ -83,7 +84,7 @@ select:focus{outline:none;border-color:var(--primary)}
 @media(max-width:520px){.two-col{grid-template-columns:1fr}.options-row{flex-wrap:wrap}}
 </style>
 </head>
-<body>${KEY_FORM}
+<body>${KEY_FORM}${READ_ONLY_PAGE}
 <div class="wrap">
   <header>
     <div class="header-left">
@@ -251,7 +252,7 @@ async function fetchModels() {
           \${m.downloading
             ? '<button class="btn btn-outline btn-sm" disabled><div class="spinner spinner-dark"></div> Downloading…</button>'
             : !m.downloaded || m.download_error
-              ? \`<button class="btn btn-outline btn-sm" onclick="pullModel('\${m.name}')">\${m.download_error ? 'Try again' : 'Download'}</button>\`
+              ? \`<button class="btn btn-outline btn-sm write" onclick="pullModel('\${m.name}')">\${m.download_error ? 'Try again' : 'Download'}</button>\`
               : ''}
         </div>
       </div>

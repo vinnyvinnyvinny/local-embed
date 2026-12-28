@@ -5,7 +5,7 @@ From another Docker container: `http://host.docker.internal:9877`
 
 Requests with an unrecognised `Host`, or from a web page on another site, get `403`. See "Network access" in the README.
 
-If the service has an `API_KEY`, send it with every request except `GET /` and `GET /health`, as `Authorization: Bearer YOUR_KEY`. Otherwise the answer is `401`.
+If the service has an `API_KEY`, send it with every request except `GET /` and `GET /health`, as `Authorization: Bearer YOUR_KEY`. Otherwise the answer is `401`. A `READ_API_KEY` works too, except for downloading and deleting models, which answer `403` with the code `read_only_key`.
 
 ---
 
@@ -21,7 +21,7 @@ Errors are JSON, with a message for people in `error` and a fixed name for progr
 |--------|--------|
 | `400` | `missing_input`, `invalid_parameter`, `unknown_model`, `unsupported_dimensions`, `too_many_texts`, `text_too_long`, `invalid_request` |
 | `401` | `invalid_api_key` |
-| `403` | `forbidden` |
+| `403` | `forbidden`, `read_only_key` |
 | `404` | `unknown_model`, `model_not_downloaded`, `not_found` |
 | `409` | `download_in_progress` |
 | `413` | `invalid_request` |
@@ -43,6 +43,14 @@ Models must be downloaded before use. On first run:
 
 ## Endpoints
 
+### GET /access
+
+```json
+{ "access": "read_only" }
+```
+
+`read_only` if the request was sent with the `READ_API_KEY`, and `read_write` if it can also make changes, including when the service has no key.
+
 ### GET /health
 
 Returns service and model status.
@@ -50,7 +58,7 @@ Returns service and model status.
 ```json
 {
   "status": "ok",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "model": "nomic-embed-text-v1.5",
   "model_loaded": true,
   "model_ready": true

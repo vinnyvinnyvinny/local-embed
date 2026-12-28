@@ -1,6 +1,7 @@
 import { cosmiconfig } from 'cosmiconfig';
 import { homedir } from 'os';
 import { join } from 'path';
+import { checkKeys } from './access-level.js';
 import { readKey } from './key.js';
 import { DEFAULT_MAX_TOKENS, DEFAULT_MODEL, KNOWN_MODELS, modelByName } from './models.js';
 
@@ -17,6 +18,8 @@ export interface Config {
   allowedHosts: string[];
   /** If set, every request except for the page and /health needs it. Only read from the environment. */
   apiKey: string | null;
+  /** If set, this key can use only the requests that change nothing. Only read from the environment. */
+  readApiKey: string | null;
 }
 
 const DEFAULT_CACHE_DIR = join(homedir(), '.local-embed', 'models');
@@ -49,6 +52,8 @@ export async function loadConfig(): Promise<Config> {
   const file = (result?.config as Partial<Config> | undefined) ?? {};
   const env = process.env;
 
+  const keys = { apiKey: readKey('API_KEY', env['API_KEY']), readApiKey: readKey('READ_API_KEY', env['READ_API_KEY']) };
+  checkKeys(keys);
   return {
     port: wholeNumber('PORT', env['PORT'] ?? file.port ?? 9877, 65535),
     host: env['HOST'] ?? file.host ?? '127.0.0.1',
@@ -59,6 +64,6 @@ export async function loadConfig(): Promise<Config> {
     batchLimit: wholeNumber('EMBED_BATCH_LIMIT', env['EMBED_BATCH_LIMIT'] ?? file.batchLimit ?? 512),
     maxTokens: wholeNumber('EMBED_MAX_TOKENS', env['EMBED_MAX_TOKENS'] ?? file.maxTokens ?? DEFAULT_MAX_TOKENS),
     allowedHosts: env['ALLOWED_HOSTS']?.split(',').map(h => h.trim()).filter(Boolean) ?? file.allowedHosts ?? [],
-    apiKey: readKey('API_KEY', env['API_KEY']),
+    ...keys,
   };
 }

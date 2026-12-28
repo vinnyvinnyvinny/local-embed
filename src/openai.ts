@@ -1,12 +1,6 @@
 // Lets apps written for OpenAI's embeddings API use this service, by changing only the address.
+import { RequestError } from './errors.js';
 import { KNOWN_MODELS, modelByName } from './models.js';
-
-/** A problem with the request, reported to the caller as it is. */
-export class RequestError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) {
-    super(message);
-  }
-}
 
 export interface OpenAiRequest {
   texts: string[];

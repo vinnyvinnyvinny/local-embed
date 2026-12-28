@@ -5,10 +5,11 @@ import { join, dirname } from 'path';
 import { loadConfig, Config } from './config.js';
 import { getHtml } from './ui.js';
 import { refusalReason } from './access.js';
-import { keyRefusal } from './key.js';
+import { accessOf, checkAccess, READS } from './access-level.js';
 import { downloadUntilReady } from './auto-download.js';
 import { withTimeout } from './timeouts.js';
-import { RequestError, fromOpenAi, openAiModels, toOpenAi, toOpenAiError } from './openai.js';
+import { RequestError } from './errors.js';
+import { fromOpenAi, openAiModels, toOpenAi, toOpenAiError } from './openai.js';
 import {
   configureCacheDir,
   configureMaxTokens,
@@ -92,8 +93,12 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
   server.addHook('onRequest', async (request, reply) => {
     const reason = refusalReason(request.headers.host, request.headers.origin, config.allowedHosts);
     if (reason) return sendError(request, reply, new RequestError(403, 'forbidden', reason));
-    const needsKey = keyRefusal(config.apiKey, request.routeOptions.url, request.headers.authorization);
-    if (needsKey) return sendError(request, reply.header('www-authenticate', 'Bearer'), new RequestError(401, 'invalid_api_key', needsKey));
+    try {
+      checkAccess(config, request);
+    } catch (err) {
+      if (err instanceof RequestError && err.status === 401) reply.header('www-authenticate', 'Bearer');
+      throw err;
+    }
   });
 
   server.setErrorHandler((err: FastifyError | RequestError, request, reply) => {
@@ -124,8 +129,11 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
     model_ready: isModelDownloaded(defaultModel, config.cacheDir),
   }));
 
+  // ── GET /access ──────────────────────────────────────────────────────────
+  server.get('/access', READS, async request => ({ access: accessOf(config, request) }));
+
   // ── GET /models ──────────────────────────────────────────────────────────
-  server.get('/models', async () =>
+  server.get('/models', READS, async () =>
     KNOWN_MODELS.map(m => ({
       name: m.name,
       xenova_id: m.xenova_id,
@@ -214,7 +222,7 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
   }
 
   // ── POST /embed ───────────────────────────────────────────────────────────
-  server.post('/embed', async (request, reply) => {
+  server.post('/embed', READS, async (request, reply) => {
     const body = (request.body ?? {}) as Record<string, unknown>;
     if (body.text === undefined || body.text === null) {
       return reply.status(400).send({ error: 'Missing required field: text', code: 'missing_input' });
@@ -232,7 +240,7 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
   // ── POST /embed/batch ────────────────────────────────────────────────────
   // Unlike /embed, this accepts empty texts and an empty list: clients send whole
   // sets of files here, and one empty file shouldn't fail the rest.
-  server.post('/embed/batch', async (request, reply) => {
+  server.post('/embed/batch', READS, async (request, reply) => {
     const body = (request.body ?? {}) as Record<string, unknown>;
     if (!Array.isArray(body.texts)) {
       return reply.status(400).send({ error: 'Missing or invalid field: texts (must be an array)', code: 'missing_input' });
@@ -244,13 +252,13 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
   });
 
   // ── POST /v1/embeddings, GET /v1/models (for apps written for OpenAI) ─────
-  server.post('/v1/embeddings', async request => {
+  server.post('/v1/embeddings', READS, async request => {
     const { texts, encoding, ...options } = fromOpenAi(request.body, defaultModel.name);
     const { embeddings, model, task } = await embedTexts(texts, options);
     return toOpenAi(embeddings, model.name, encoding, await countTokens(texts, model, task));
   });
 
-  server.get('/v1/models', async () => openAiModels());
+  server.get('/v1/models', READS, async () => openAiModels());
 
   return server;
 }
