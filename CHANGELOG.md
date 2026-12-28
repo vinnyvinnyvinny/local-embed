@@ -2,6 +2,14 @@
 
 Every entry says whether embeddings change. If they do, regenerate any you have stored.
 
+## 1.4.0
+
+- Every error has a fixed `code` as well as a message, listed in [the API reference](API.md#errors).
+- For a body that isn't JSON, or an unknown address, `error` now says what went wrong, instead of only "Bad Request" or "Not Found". `message` still has it too.
+- Requests that say they are JSON but are empty, such as deletes from some HTTP helpers, are no longer refused for that.
+
+**Embeddings:** unchanged.
+
 ## 1.3.0
 
 - An optional API key. Set `API_KEY`, and every request except `GET /health` and the browser page must send it, in the header OpenAI's libraries use. The page asks for it. With Docker, download the new `docker-compose.yml`: older ones don't pass the key on, so the service would stay open.

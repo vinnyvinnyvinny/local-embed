@@ -17,7 +17,7 @@ It is part of [local-ai-kit](https://github.com/vinnyvinnyvinny/local-ai-kit), t
 In a new folder:
 
 ```bash
-curl -fO https://raw.githubusercontent.com/vinnyvinnyvinny/local-embed/v1.3.0/docker-compose.yml
+curl -fO https://raw.githubusercontent.com/vinnyvinnyvinny/local-embed/v1.4.0/docker-compose.yml
 docker compose up -d
 ```
 
@@ -192,6 +192,8 @@ Set `BIND_ADDRESS=0.0.0.0` and leave `COMPOSE_FILE` commented out, as that addre
 ---
 
 ## Development
+
+Its errors, field names and settings follow [the rules that all of local-ai-kit's tools share](https://github.com/vinnyvinnyvinny/local-ai-kit/blob/main/CONVENTIONS.md).
 
 Needs Node.js 22 and pnpm 9.
 

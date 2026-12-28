@@ -98,10 +98,20 @@ it('GET /v1/models lists the models in OpenAI\'s format', async () => {
   });
 });
 
-it('leaves the service\'s own errors as they were', async () => {
+it('gives the service\'s own errors a code, and keeps the fields they had', async () => {
   const send = (payload: string) => server.inject({ method: 'POST', url: '/embed', payload, headers: { 'content-type': 'application/json' } });
   vi.mocked(isModelDownloaded).mockReturnValueOnce(false);
-  expect((await send('{"text":"a"}')).json()).toEqual({ error: expect.stringContaining('not downloaded'), model_not_downloaded: true });
-  expect((await send('{"text":"a","dimensions":5}')).json()).toEqual({ error: expect.stringContaining('Invalid dimensions') });
-  expect((await send('nope')).json()).toMatchObject({ statusCode: 400, error: 'Bad Request' });
+  expect((await send('{"text":"a"}')).json()).toEqual({ error: expect.stringContaining('not downloaded'), code: 'model_not_downloaded', model_not_downloaded: true });
+  expect((await send('{"text":"a","dimensions":5}')).json()).toEqual({ error: expect.stringContaining('Invalid dimensions'), code: 'unsupported_dimensions' });
+  expect((await send('nope')).json()).toEqual({ statusCode: 400, error: expect.stringContaining('JSON'), message: expect.stringContaining('JSON'), code: 'invalid_request' });
+  expect((await server.inject('/nowhere')).json()).toMatchObject({ statusCode: 404, code: 'not_found' });
+  expect((await server.inject('/v1/nowhere')).json()).toMatchObject({ error: { code: 'not_found' } });
+});
+
+it('accepts a delete that says it is JSON', async () => {
+  const send = (method: 'DELETE' | 'POST', url: string) => server.inject({ method, url, headers: { 'content-type': 'application/json' } });
+  expect((await send('DELETE', '/models/none')).json()).toEqual({ error: 'Unknown model: none', code: 'unknown_model' });
+  expect((await send('POST', '/models/none/pull')).statusCode).toBe(404);
+  expect((await send('POST', '/embed')).json()).toMatchObject({ code: 'missing_input' });
+  expect((await send('POST', '/v1/embeddings')).json()).toMatchObject({ error: { code: 'missing_input' } });
 });

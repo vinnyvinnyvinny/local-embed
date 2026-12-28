@@ -65,7 +65,13 @@ function serverError(code: string, message: string): RequestError {
 /** Errors under /v1 have the shape OpenAI's libraries expect. */
 function sendError(request: FastifyRequest, reply: FastifyReply, { status, code, message }: RequestError): FastifyReply {
   if (request.url.startsWith('/v1/')) return reply.status(status).send(toOpenAiError(status, code, message));
-  return reply.status(status).send({ error: message, ...(code === 'model_not_downloaded' && { model_not_downloaded: true }) });
+  return reply.status(status).send({ error: message, code, ...(code === 'model_not_downloaded' && { model_not_downloaded: true }) });
+}
+
+/** For problems the service doesn't raise itself. Earlier versions gave `message` and `statusCode`, so they stay. */
+function sendOther(request: FastifyRequest, reply: FastifyReply, status: number, code: string, message: string): FastifyReply {
+  if (request.url.startsWith('/v1/')) return sendError(request, reply, new RequestError(status, code, message));
+  return reply.status(status).send({ error: message, code, message, statusCode: status });
 }
 
 export async function buildServer(configOverride?: Partial<Config>): Promise<FastifyInstance> {
@@ -76,6 +82,13 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
   const defaultModel = modelByName(config.defaultModel) ?? DEFAULT_MODEL;
   const server = Fastify({ logger: false });
 
+  // Some HTTP helpers say that every request is JSON, even one with nothing in it, such as a delete.
+  const parseJson = server.getDefaultJsonParser('error', 'error');
+  server.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+    if (body.length === 0) done(null, undefined);
+    else void parseJson(request, body as string, done);
+  });
+
   server.addHook('onRequest', async (request, reply) => {
     const reason = refusalReason(request.headers.host, request.headers.origin, config.allowedHosts);
     if (reason) return sendError(request, reply, new RequestError(403, 'forbidden', reason));
@@ -85,13 +98,14 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
 
   server.setErrorHandler((err: FastifyError | RequestError, request, reply) => {
     if (err instanceof RequestError) return sendError(request, reply, err);
-    if (!request.url.startsWith('/v1/')) return reply.send(err); // Fastify's usual answer
     // Fastify's own refusals, such as for a body that is not JSON.
     if (err.statusCode && err.statusCode < 500) {
-      return sendError(request, reply, new RequestError(err.statusCode, 'invalid_request', err.message));
+      return sendOther(request, reply, err.statusCode, 'invalid_request', err.message);
     }
-    return sendError(request, reply, serverError('internal_error', err.message));
+    console.error(`[embed] ${err.message}`);
+    return sendOther(request, reply, 500, 'internal_error', err.message);
   });
+  server.setNotFoundHandler((request, reply) => sendOther(request, reply, 404, 'not_found', 'There is nothing at this address'));
 
   server.addHook('onResponse', async (request, reply) => logRequest(request, reply));
 
@@ -129,9 +143,9 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
   // ── POST /models/:name/pull ───────────────────────────────────────────────
   server.post<{ Params: { name: string } }>('/models/:name/pull', async (request, reply) => {
     const model = modelByName(request.params.name);
-    if (!model) return reply.status(404).send({ error: `Unknown model: ${request.params.name}` });
+    if (!model) return reply.status(404).send({ error: `Unknown model: ${request.params.name}`, code: 'unknown_model' });
     if (isDownloadInProgress(model.name)) {
-      return reply.status(409).send({ error: `Download already in progress for ${model.name}` });
+      return reply.status(409).send({ error: `Download already in progress for ${model.name}`, code: 'download_in_progress' });
     }
     void startDownload(model);
     return reply.status(202).send({ status: 'accepted', model: model.name });
@@ -140,12 +154,12 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
   // ── DELETE /models/:name ─────────────────────────────────────────────────
   server.delete<{ Params: { name: string } }>('/models/:name', async (request, reply) => {
     const model = modelByName(request.params.name);
-    if (!model) return reply.status(404).send({ error: `Unknown model: ${request.params.name}` });
+    if (!model) return reply.status(404).send({ error: `Unknown model: ${request.params.name}`, code: 'unknown_model' });
     if (isDownloadInProgress(model.name)) {
-      return reply.status(409).send({ error: `${model.name} is still downloading` });
+      return reply.status(409).send({ error: `${model.name} is still downloading`, code: 'download_in_progress' });
     }
     if (!(await deleteModel(model))) {
-      return reply.status(404).send({ error: `Model ${model.name} is not downloaded` });
+      return reply.status(404).send({ error: `Model ${model.name} is not downloaded`, code: 'model_not_downloaded' });
     }
     return { status: 'deleted', model: model.name };
   });
@@ -203,14 +217,14 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
   server.post('/embed', async (request, reply) => {
     const body = (request.body ?? {}) as Record<string, unknown>;
     if (body.text === undefined || body.text === null) {
-      return reply.status(400).send({ error: 'Missing required field: text' });
+      return reply.status(400).send({ error: 'Missing required field: text', code: 'missing_input' });
     }
     const texts: unknown[] = Array.isArray(body.text) ? body.text : [body.text];
     if (!isStrings(texts)) {
-      return reply.status(400).send({ error: 'Field text must be a string or array of strings' });
+      return reply.status(400).send({ error: 'Field text must be a string or array of strings', code: 'invalid_parameter' });
     }
     if (texts.length === 0 || texts.includes('')) {
-      return reply.status(400).send({ error: 'Field text must not be empty' });
+      return reply.status(400).send({ error: 'Field text must not be empty', code: 'invalid_parameter' });
     }
     return answer(texts, body);
   });
@@ -221,10 +235,10 @@ export async function buildServer(configOverride?: Partial<Config>): Promise<Fas
   server.post('/embed/batch', async (request, reply) => {
     const body = (request.body ?? {}) as Record<string, unknown>;
     if (!Array.isArray(body.texts)) {
-      return reply.status(400).send({ error: 'Missing or invalid field: texts (must be an array)' });
+      return reply.status(400).send({ error: 'Missing or invalid field: texts (must be an array)', code: 'missing_input' });
     }
     if (!isStrings(body.texts)) {
-      return reply.status(400).send({ error: 'All elements of texts must be strings' });
+      return reply.status(400).send({ error: 'All elements of texts must be strings', code: 'invalid_parameter' });
     }
     return answer(body.texts, body);
   });

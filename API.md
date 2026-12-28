@@ -9,6 +9,27 @@ If the service has an `API_KEY`, send it with every request except `GET /` and `
 
 ---
 
+## Errors
+
+Errors are JSON, with a message for people in `error` and a fixed name for programs in `code`. Under `/v1` they have [OpenAI's shape](#post-v1embeddings).
+
+```json
+{ "error": "Unknown model: other", "code": "unknown_model" }
+```
+
+| Status | `code` |
+|--------|--------|
+| `400` | `missing_input`, `invalid_parameter`, `unknown_model`, `unsupported_dimensions`, `too_many_texts`, `text_too_long`, `invalid_request` |
+| `401` | `invalid_api_key` |
+| `403` | `forbidden` |
+| `404` | `unknown_model`, `model_not_downloaded`, `not_found` |
+| `409` | `download_in_progress` |
+| `413` | `invalid_request` |
+| `500` | `model_load_failed`, `embedding_failed`, `internal_error` |
+| `503` | `model_not_downloaded` |
+
+---
+
 ## Workflow
 
 Models must be downloaded before use. On first run:
@@ -29,7 +50,7 @@ Returns service and model status.
 ```json
 {
   "status": "ok",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "model": "nomic-embed-text-v1.5",
   "model_loaded": true,
   "model_ready": true
