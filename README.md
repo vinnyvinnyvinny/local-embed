@@ -2,6 +2,8 @@
 
 A containerised HTTP API for generating semantic text embeddings locally using [nomic-embed-text-v1.5](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5). No cloud calls, no per-request costs — runs entirely on your machine.
 
+It is part of [local-ai-kit](https://github.com/vinnyvinnyvinny/local-ai-kit), the local building blocks for AI apps. The kit can put it inside your Docker Compose app, or run it alongside search, transcription, speech and links between things.
+
 **Port:** 9877  
 **Model:** nomic-embed-text-v1.5 (768 dimensions, texts up to 4000 tokens by default)  
 **Requires:** Docker
