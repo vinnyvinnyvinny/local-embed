@@ -3,7 +3,7 @@ name: local-embed
 services:
   local-embed:
     # Pinned on purpose: a new version can change embeddings. See "Updating" in the README.
-    image: ghcr.io/vinnyvinnyvinny/local-embed:1.5.0
+    image: ghcr.io/vinnyvinnyvinny/local-embed:1.6.0
     ports:
       # Only this machine can connect, unless BIND_ADDRESS is changed.
       # PORT in .env changes the host port; the container always uses 9877.

@@ -1,8 +1,7 @@
 import { cosmiconfig } from 'cosmiconfig';
 import { homedir } from 'os';
 import { join } from 'path';
-import { checkKeys } from './access-level.js';
-import { readKey } from './key.js';
+import { readKeys } from './access-level.js';
 import { DEFAULT_MAX_TOKENS, DEFAULT_MODEL, KNOWN_MODELS, modelByName } from './models.js';
 
 export interface Config {
@@ -52,8 +51,7 @@ export async function loadConfig(): Promise<Config> {
   const file = (result?.config as Partial<Config> | undefined) ?? {};
   const env = process.env;
 
-  const keys = { apiKey: readKey('API_KEY', env['API_KEY']), readApiKey: readKey('READ_API_KEY', env['READ_API_KEY']) };
-  checkKeys(keys);
+  const keys = readKeys(env);
   return {
     port: wholeNumber('PORT', env['PORT'] ?? file.port ?? 9877, 65535),
     host: env['HOST'] ?? file.host ?? '127.0.0.1',

@@ -5,7 +5,7 @@ From another Docker container: `http://host.docker.internal:9877`
 
 Requests with an unrecognised `Host`, or from a web page on another site, get `403`. See "Network access" in the README.
 
-If the service has an `API_KEY`, send it with every request except `GET /` and `GET /health`, as `Authorization: Bearer YOUR_KEY`. Otherwise the answer is `401`. A `READ_API_KEY` works too, except for downloading and deleting models, which answer `403` with the code `read_only_key`.
+If the service has a key, send it with every request except `GET /` and `GET /health`, as `Authorization: Bearer YOUR_KEY`. Otherwise the answer is `401`. That is its `API_KEY`. Its `READ_API_KEY`, if it has one, works too, except for downloading and deleting models, which answer `403` with the code `read_only_key`.
 
 ---
 
@@ -58,7 +58,7 @@ Returns service and model status.
 ```json
 {
   "status": "ok",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "model": "nomic-embed-text-v1.5",
   "model_loaded": true,
   "model_ready": true
