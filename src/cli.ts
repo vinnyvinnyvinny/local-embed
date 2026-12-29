@@ -3,6 +3,7 @@ import { Command } from 'commander';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { join, dirname } from 'path';
+import type { Keys } from './access-level.js';
 import { loadConfig } from './config.js';
 import { startServer } from './server.js';
 
@@ -11,7 +12,10 @@ const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf-
 
 const program = new Command();
 
-const withKey = ({ apiKey }: { apiKey: string | null }): Record<string, string> => (apiKey ? { authorization: `Bearer ${apiKey}` } : {});
+function withKey({ apiKey, readApiKey }: Keys): Record<string, string> {
+  const key = apiKey ?? readApiKey;
+  return key ? { authorization: `Bearer ${key}` } : {};
+}
 
 program
   .name('embed')
