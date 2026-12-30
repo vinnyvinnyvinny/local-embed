@@ -5,7 +5,7 @@ import { join, dirname } from 'path';
 import { loadConfig, Config } from './config.js';
 import { getHtml } from './ui.js';
 import { refusalReason } from './access.js';
-import { accessOf, checkAccess, READS } from './access-level.js';
+import { accessOf, checkAccess, READS, noKeyWarning } from './access-level.js';
 import { downloadUntilReady } from './auto-download.js';
 import { withTimeout } from './timeouts.js';
 import { RequestError } from './errors.js';
@@ -292,11 +292,13 @@ function stopOnSignal(server: FastifyInstance): void {
 
 export async function startServer(): Promise<void> {
   const config = await loadConfig();
+  const warning = noKeyWarning(process.env, config, config.host);
   const server = await buildServer(config);
   stopOnSignal(server);
 
   await server.listen({ port: config.port, host: config.host });
   console.log(`[embed] Listening on ${config.host}:${config.port}`);
+  if (warning) console.warn(`[embed] ${warning}`);
 
   const defaultModel = modelByName(config.defaultModel) ?? DEFAULT_MODEL;
   if (config.prewarm && isModelDownloaded(defaultModel, config.cacheDir)) {

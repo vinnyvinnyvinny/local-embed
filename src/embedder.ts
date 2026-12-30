@@ -78,6 +78,8 @@ async function createPipeline(model: EmbedModel, allowDownload: boolean): Promis
   if (_cacheDir) env.cacheDir = _cacheDir;
   env.allowLocalModels = true;
   env.allowRemoteModels = allowDownload;
+  // The library's own "revision" option would look for the files in another folder, and download them again.
+  env.remotePathTemplate = `{model}/resolve/${model.revision}/`;
   env.fetch = fetchWithStallLimit(DOWNLOAD_STALL_MS);
   return pipeline('feature-extraction', model.xenova_id, { cache_dir: _cacheDir, ...MODEL_OPTIONS });
 }

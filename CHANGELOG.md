@@ -2,6 +2,15 @@
 
 Every entry says whether embeddings change. If they do, regenerate any you have stored.
 
+## 1.8.0
+
+- The model is now downloaded in one exact version, so that every new install makes the same embeddings. It is the version that new installs got until now, and nobody has to download it again.
+- **If other devices can connect, the service now needs a key to start.** That is with `BIND_ADDRESS=0.0.0.0`, and the new `docker-compose.yml`. To let anyone who can connect do everything, as before, set `API_KEY=open`.
+- Without a key, the log now says so if other devices may be able to connect.
+- In [local-ai-kit](https://github.com/vinnyvinnyvinny/local-ai-kit), a main key that was left empty no longer turns off the shared one. Only `open` does.
+
+**Embeddings:** unchanged.
+
 ## 1.7.0
 
 - In [local-ai-kit](https://github.com/vinnyvinnyvinny/local-ai-kit), the keys that all the tools share now work here even if this tool has its own. Before, its own replaced them. Outside the kit, nothing changes.
