@@ -22,6 +22,8 @@ export type SupportedDimensions = typeof SUPPORTED_DIMENSIONS[number];
 export interface EmbedModel {
   name: string;
   xenova_id: string;
+  /** The exact version on huggingface.co. A new one can change embeddings, so changing this needs a note in CHANGELOG.md. */
+  revision: string;
   size_mb: number;
   max_tokens: number;
   dimensions: number;
@@ -33,6 +35,7 @@ export const KNOWN_MODELS: EmbedModel[] = [
   {
     name: 'nomic-embed-text-v1.5',
     xenova_id: 'nomic-ai/nomic-embed-text-v1.5',
+    revision: 'e9b6763023c676ca8431644204f50c2b100d9aab',
     size_mb: 138,
     max_tokens: 8192,
     dimensions: 768,
